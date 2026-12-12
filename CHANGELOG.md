@@ -1,8 +1,20 @@
 # Changelog
 
-All notable project changes are recorded here. This initial entry records the SDD foundation; no application feature is implemented.
+All notable project changes are recorded here. The first entry records the SDD foundation; current implementation status is listed under Unreleased.
 
 ## Unreleased
 
-- Established initial product, architecture, quality, roadmap, traceability, and Journey Management proposal documents.
-- Awaiting explicit approval of the first feature specification.
+- Established initial product, architecture, quality, roadmap, traceability, and feature specification documents.
+- Implemented the approved Journey Management create/list slice with a versioned SQLite schema, offline-first form, and local journey list.
+- Implemented the approved Journey Editing slice with prefilled Draft editing, guarded parameterized SQLite updates, and not-found handling.
+- Implemented lifecycle transitions and schema version 2 with a transactional version-1 migration and rollback protection.
+- Selected Expo SDK 58 / React Native 0.88 after checking the current stable Expo release; the target baseline is Android 7+ and iOS 16.4+.
+- Added domain, use-case, repository, and migration tests; 26 tests pass, TypeScript checks pass, and the Android lifecycle bundle exports. Device acceptance remains pending; Expo recommends React Native 0.88.1 while this lockfile currently has 0.88.0.
+
+## 0.1.0 — Itinerary feature
+
+Added version-3 itinerary storage and offline journey-day and itinerary-item management. Automated test, type-check, and Android export evidence is recorded in `specs/02-features/itinerary/`.
+
+## 0.1.0 — Expense management
+
+Added version-5 expense and per-currency budget storage with offline expense entry, currency-aware reports, day-level totals, and cost per kilometer. Receipt selection depends on the media module.

@@ -1,16 +1,18 @@
-# Implementation roadmap
+﻿# Implementation roadmap
 
-**Status:** Proposed sequence, subject to approval and discovery
+**Status:** Active implementation under the user's whole-app authorization. Android physical-device testing is delegated to the user; untested runtime behavior is marked accordingly. iOS validation is intentionally skipped per user instruction.
 
-1. **SDD foundation (current):** product scope, architecture proposals, traceability, quality baseline, and first feature specification. No app code.
-2. **Journey Management first slice:** local create/list of a minimally valid Draft journey, after explicit approval; select mobile/SQLite tooling in its technical plan.
-3. **Journey record completion:** edit, lifecycle, dates/places, stops, deletion/duplication, and migration contract.
-4. **Itinerary, journal, and expense records:** establish day-linked data and totals.
-5. **Vehicles and dashboard:** derived statistics from validated local records.
-6. **Backup/restore foundation:** agree archive format and data migration policy early enough to protect data before broad user data accumulation; verify round trip before release.
-7. **GPS tracking:** perform Android/iOS background capability spikes, then specify recovery, battery, and track retention behavior.
-8. **Route planning and offline maps:** decide tile/routing/geocoding sources, licensing/attribution, download/storage, and offline limitations.
-9. **Media highlights and sharing:** implement permission-aware references and selected managed copies; add portable journey exports and reports.
-10. **Hardening:** performance targets, security review, migration compatibility, device matrix, accessibility, and release quality gates.
+1. **SDD foundation:** Product scope, architecture, quality baseline, feature specs, and traceability are established.
+2. **Journey management:** Create/list, draft editing, duplication as a new Draft, lifecycle controls, and confirmed cascade deletion implemented with local migrations. Android phone acceptance NOT TESTED.
+3. **Itinerary:** Offline day/activity CRUD and archived read-only behavior implemented. Android phone acceptance NOT TESTED.
+4. **Vehicles:** Vehicle CRUD/archive, journey association, odometer, fuel, service history, distance and mileage implemented. Android phone acceptance NOT TESTED.
+5. **Expenses:** Offline expense CRUD, per-currency budgets/reports, day totals, cost/km, and receipt association implemented. Android phone acceptance NOT TESTED.
+6. **Dashboard:** Local journey counts, distance, expenses, upcoming/recent journeys, vehicle distance, and stopped GPS session duration implemented. Duration awaits native tracking records; Android phone acceptance NOT TESTED.
+7. **Travel journal:** Offline dated/day-linked text entries, media references, photo/video selection, captions/tags, day reassociation, editable capture timestamp/coordinates, bounded JPEG EXIF extraction, and explicit app-managed highlights implemented. Photo map remains; phone provider behavior NOT TESTED.
+8. **GPS tracking:** Schema v7/v11, domain state/fix rules, segment-aware distance/duration calculations, SQLite sessions/points, app-start recovery reconciliation, segmented GPX/GeoJSON export, dashboard duration aggregate, and per-day recorded-distance display implemented. Native background location task, permissions and controls, and Android phone validation remain. Native Expo Location/TaskManager dependencies are unavailable because package registry requests failed with EACCES.
+9. **Route planning:** Schema v8, local alternatives, coordinate waypoint editing/reordering and GPX/GeoJSON serialization implemented. Interactive MapLibre map, offline regions, road routing/geocoding, attribution, and phone validation remain.
+10. **Backup/restore:** Versioned ZIP STORE format, CRC32/SHA-256 integrity, consistent SQLite snapshot, import preview, staged DB checks/migrations, selected managed-media restore, pre-restore recovery and explicit replacement implemented. Android document-provider round-trip and damaged archive validation NOT TESTED.
+11. **Sharing:** Per-journey ZIP, JSON itinerary/data, GPX/GeoJSON route/track files, selected highlight payloads, PDF summary and local document-provider save implemented. Photo/map PDF content, optional OS share-sheet handoff, and phone-side validation remain.
+12. **Integration and acceptance:** Android phone checks for offline use, migration, permissions, provider behavior, backup/restore, exports, and (once implemented) background tracking/maps. iOS checks skipped. No feature is considered runtime-validated without device evidence.
 
-Ordering is not a commitment to defer backup safety until late: define and validate the backup contract before users depend on accumulated data. Platform-risk spikes may change sequence, with documented ADR/spec updates and approval for significant changes.
+**Verification evidence:** Automated tests, TypeScript compilation, and Android bundle export passed in the prior implementation turn. This does not establish physical-device acceptance. Re-run these checks after source changes.

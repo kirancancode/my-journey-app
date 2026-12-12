@@ -1,11 +1,7 @@
-# Database architecture
+﻿# Database architecture
 
-**Status:** Proposed baseline; detailed schema is a design proposal, not yet approved for migration
+**Status:** Schema v11 implemented for journeys, itinerary, vehicles, expenses, journal entries, GPS sessions/segmented track points, routes, media metadata, and receipt association triggers.
 
-SQLite on device is proposed as the authoritative store for structured data. Repositories isolate SQL from domain logic. Schema changes use ordered, versioned migrations executed transactionally where SQLite permits. Migration failures must leave the prior usable database intact or provide a recoverable backup path.
+SQLite on device is authoritative for structured data. Repositories isolate SQL from domain logic. Migrations v1-v11 are transactional. Migration 11 adds session active-segment and per-point segment numbers with legacy points defaulted to segment zero. Day deletion clears optional references while preserving expense, journal, GPS, and media records. Journey deletion cascades journey-owned data. Media binaries remain outside SQLite; source URIs identify user-owned files and managed highlights use safe relative paths.
 
-Proposed entity families: Journey, JourneyDay, Stop, Track, TrackPoint, Expense, JournalEntry, MediaAsset, Vehicle, OdometerRecord, MaintenanceRecord, and schema metadata. Stable IDs, UTC timestamps plus explicit local-time/zone context where needed, units, and enumerated values must be documented. Coordinates use a defined latitude/longitude datum and decimal representation.
-
-Database writes involving dependent rows must be atomic. Foreign keys and indexes should reflect actual query patterns. Large media binaries should not be stored as SQLite blobs; managed files are referenced by stable relative identifiers and checked for existence. Backup/export obtains a consistent snapshot and includes schema/format version metadata.
-
-Open questions include retention/deletion semantics, journey state transitions, date/time-zone representation, currency model, soft-delete needs for future synchronization, and track point retention/sampling. Resolve before an affected schema is approved.
+All essential record operations work offline. No synchronization or cloud account is required. Portable ZIP backup supports integrity checking, preview, selected highlight files, a pre-restore recovery archive, and explicit replacement. Native GPS capture, map tiles/routing, provider-specific file behavior, and Android device acceptance still require validation.

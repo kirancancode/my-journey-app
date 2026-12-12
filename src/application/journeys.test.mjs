@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createJourney, deleteJourney, duplicateJourney, updateJourney } from './journeys.ts';
+
+test('creates a Draft record and returns success only after repository completion', async () => {
+  const stored = [];
+  const repository = {
+    async create(journey) { stored.push(journey); },
+    async list() { return stored; },
+  };
+
+  const result = await createJourney(repository, {
+    title: '  Highlands  ',
+    mode: 'car',
+    plannedStartDate: '2027-05-12',
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].title, 'Highlands');
+  assert.equal(stored[0].lifecycle, 'draft');
+  assert.match(stored[0].id, /^jrn_/);
+  assert.equal(result.journey.id, stored[0].id);
+});
+
+test('does not call the repository when validation fails', async () => {
+  let writes = 0;
+  const repository = {
+    async create() { writes += 1; },
+    async list() { return []; },
+  };
+
+  const result = await createJourney(repository, { title: '', mode: 'spaceship' });
+
+  assert.deepEqual(result, {
+    ok: false,
+    kind: 'validation',
+    errors: { title: 'Enter a journey title.', mode: 'Choose a travel mode.' },
+  });
+  assert.equal(writes, 0);
+});
+
+test('reports persistence failure without returning a saved journey', async () => {
+  const repository = {
+    async create() { throw new Error('disk full'); },
+    async list() { return []; },
+  };
+
+  const result = await createJourney(repository, { title: 'Island loop', mode: 'bicycle' });
+
+  assert.deepEqual(result, { ok: false, kind: 'persistence' });
+});
+
+test('updates a Draft through the repository using the shared validation rules', async () => {
+  let updatedId;
+  let updatedFields;
+  const repository = {
+    async create() {},
+    async list() { return []; },
+    async getById() { return undefined; },
+    async updateDraft(id, fields) {
+      updatedId = id;
+      updatedFields = fields;
+      return true;
+    },
+  };
+
+  const result = await updateJourney(repository, 'jrn_existing', {
+    title: '  New title ',
+    mode: 'bicycle',
+    description: '  note  ',
+    plannedStartDate: '2028-02-29',
+  });
+
+  assert.deepEqual(result, { ok: true });
+  assert.equal(updatedId, 'jrn_existing');
+  assert.deepEqual(updatedFields, {
+    title: 'New title',
+    mode: 'bicycle',
+    description: 'note',
+    plannedStartDate: '2028-02-29',
+  });
+});
+
+test('rejects invalid edits without writing', async () => {
+  let writes = 0;
+  const repository = {
+    async create() {},
+    async list() { return []; },
+    async getById() { return undefined; },
+    async updateDraft() {
+      writes += 1;
+      return true;
+    },
+  };
+
+  const result = await updateJourney(repository, 'jrn_existing', { title: '', mode: 'car' });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.kind, 'validation');
+  assert.equal(writes, 0);
+});
+
+test('reports a missing or non-editable Draft without inserting a replacement', async () => {
+  let inserts = 0;
+  const repository = {
+    async create() { inserts += 1; },
+    async list() { return []; },
+    async getById() { return undefined; },
+    async updateDraft() { return false; },
+  };
+
+  const result = await updateJourney(repository, 'jrn_missing', { title: 'Trip', mode: 'car' });
+
+  assert.deepEqual(result, { ok: false, kind: 'not-found' });
+  assert.equal(inserts, 0);
+});
+
+test('reports repository failure for an edit while preserving the form contract', async () => {
+  const repository = {
+    async create() {},
+    async list() { return []; },
+    async getById() { return undefined; },
+    async updateDraft() { throw new Error('disk full'); },
+  };
+
+  const result = await updateJourney(repository, 'jrn_existing', { title: 'Trip', mode: 'car' });
+
+  assert.deepEqual(result, { ok: false, kind: 'persistence' });
+});
+
+test('duplicates only basic journey details into a new Draft within the title limit', async () => {
+  let saved;
+  const source = { id: 'jrn_old', title: '🚙'.repeat(120), mode: 'car', description: 'Route idea', lifecycle: 'archived', plannedStartDate: '2027-04-01', vehicleId: 'veh_old', createdAt: 'old' };
+  const repository = { async getById() { return source; }, async create(value) { saved = value; } };
+  const result = await duplicateJourney(repository, source.id, '2027-01-01T00:00:00Z');
+  assert.equal(result.ok, true);
+  assert.notEqual(saved.id, source.id);
+  assert.equal(saved.lifecycle, 'draft');
+  assert.equal(saved.createdAt, '2027-01-01T00:00:00Z');
+  assert.equal(Array.from(saved.title).length, 120);
+  assert.match(saved.title, / \(copy\)$/);
+  assert.equal(saved.mode, source.mode);
+  assert.equal(saved.description, source.description);
+  assert.equal(saved.plannedStartDate, source.plannedStartDate);
+  assert.equal(saved.vehicleId, undefined);
+  assert.equal(source.lifecycle, 'archived');
+});
+
+test('does not duplicate missing journeys or report success after persistence failure', async () => {
+  assert.deepEqual(await duplicateJourney({ async getById() { return undefined; } }, 'jrn_missing'), { ok: false, kind: 'not-found' });
+  assert.deepEqual(await duplicateJourney({ async getById() { return { id: 'jrn_1', title: 'Trip', mode: 'car', lifecycle: 'draft', createdAt: 'old' }; }, async create() { throw new Error('disk full'); } }, 'jrn_1'), { ok: false, kind: 'persistence' });
+});
+
+test('deletes only an existing journey and reports repository failure', async () => {
+  const source = { id: 'jrn_1', title: 'Trip', mode: 'car', lifecycle: 'draft', createdAt: 'old' };
+  assert.deepEqual(await deleteJourney({ async getById() { return undefined; } }, 'missing'), { ok: false, kind: 'not-found' });
+  assert.deepEqual(await deleteJourney({ async getById() { return source; }, async delete() { return true; } }, 'jrn_1'), { ok: true, journey: source });
+  assert.deepEqual(await deleteJourney({ async getById() { return source; }, async delete() { throw new Error('disk full'); } }, 'jrn_1'), { ok: false, kind: 'persistence' });
+});

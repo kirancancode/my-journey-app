@@ -1,7 +1,9 @@
 # Journey Management — requirements
 
-**Status:** Proposed, awaiting explicit approval  
-**Version:** 0.1  
+**Status:** Approved by user on 2026-12-10 for the first create/list slice
+
+**Version:** 0.2
+
 **Traceability:** BR-001, BR-002, BR-011; NFR-001, NFR-002, NFR-006
 
 ## Overview and user problem
@@ -56,9 +58,14 @@ Editing, deleting, duplicating, lifecycle transitions beyond initial Draft, plan
 - SQLite, React Native, and TypeScript are preferred architecture choices but concrete libraries/runtime are not yet selected.
 - No existing production database or user records are present in this repository.
 
+## Resolved slice decisions
+
+- The title is trimmed before validation and persistence; it must contain 1–120 Unicode code points.
+- The optional planned start is a calendar date in `YYYY-MM-DD` format, interpreted as a date rather than an instant or timezone-bearing timestamp.
+- Description is trimmed; an empty result is stored as absent.
+- This slice supports the Expo SDK's configured Android/iOS minimums; exact device/OS release certification remains part of platform validation.
+- The initial empty state, confirmation, and persistence error use plain in-app copy; localization is not included in this slice.
+
 ## Open decisions
 
-- Whether title normalization trims whitespace and whether maximum length is 120 or another value.
-- Date-only versus timestamp semantics for planned start date and the chosen timezone representation.
-- Supported device OS versions, accessibility requirements, and numeric performance targets.
-- Exact empty-list, save-confirmation, and persistence-error copy.
+- Numeric performance targets, accessibility audit baseline, and release device matrix remain cross-cutting quality decisions.

@@ -1,13 +1,13 @@
 # Journey Management — implementation tasks
 
-**Status:** Proposed; not authorized to start until specification approval
+**Status:** Approved and in progress, 2026-12-10
 
-- [ ] JRN-T01 Resolve open requirements: title constraints, date semantics, supported OS/accessibility baseline.
-- [ ] JRN-T02 Select and record React Native runtime, SQLite adapter, migration approach, and test tooling in technical plan/ADR as needed.
-- [ ] JRN-T03 Define exact domain types, repository interface, error contract, and initial schema/migration.
-- [ ] JRN-T04 Implement local repository and atomic create/list use cases.
-- [ ] JRN-T05 Implement accessible list, empty state, and create form with retryable errors.
-- [ ] JRN-T06 Validate AC-JRN-001 through AC-JRN-003 and document platform/environment evidence.
-- [ ] JRN-T07 Synchronize design, test cases, task status, and changelog; record deviations.
+- [x] JRN-T01 Resolve slice requirements: title normalization/limit and date semantics. Platform release matrix remains a release concern.
+- [x] JRN-T02 Select Expo SDK 58, React Native 0.88, TypeScript, `expo-sqlite`, SQL migration, and Node built-in domain test tooling.
+- [x] JRN-T03 Define domain types, repository interface, error contract, and schema version 1.
+- [x] JRN-T04 Implement SQLite repository and atomic create/list use cases.
+- [x] JRN-T05 Implement accessible list, empty state, and create form with retryable errors.
+- [ ] JRN-T06 Validate AC-JRN-001 through AC-JRN-004 on device with Expo/SQLite and document platform evidence. Bundles/type checks pass; user will complete device/UI persistence validation manually. See test-cases.md.
+- [x] JRN-T07 Synchronize design, test cases, task status, and changelog; record environment limitation.
 
-Affected files and dependencies are intentionally deferred to the post-approval technical implementation plan.
+Affected source files and selected dependencies are listed in the approved design.

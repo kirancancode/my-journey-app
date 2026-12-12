@@ -1,6 +1,6 @@
 # Journey Management — acceptance criteria
 
-**Status:** Proposed; awaiting approval
+**Status:** Approved by user on 2026-12-10
 
 - **AC-JRN-001 — Offline create:** Given the app has no network connection, when the user submits a valid title and supported travel mode, then the app saves a Draft journey locally and confirms success only after persistence succeeds.
 - **AC-JRN-002 — Persisted list:** Given a journey was saved, when the user returns to the journey list or restarts the app, then that journey appears with its title, mode, Draft status, and optional planned date, ordered newest first.

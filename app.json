@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "MyJourney",
+    "slug": "my-journey-app",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {},
+    "experiments": {
+      "tsconfigPaths": true
+    }
+  }
+}

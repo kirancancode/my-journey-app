@@ -1,0 +1,26 @@
+{
+  "name": "my-journey-app",
+  "version": "0.1.0",
+  "private": true,
+  "main": "node_modules/expo/AppEntry.js",
+  "engines": {
+    "node": "^22.13.0 || ^24.3.0 || >=26"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "test": "node --experimental-strip-types --test src/domain/journey.test.mjs src/domain/journeyLifecycle.test.mjs src/domain/itinerary.test.mjs src/domain/vehicle.test.mjs src/domain/expense.test.mjs src/domain/journal.test.mjs src/domain/tracking.test.mjs src/domain/route.test.mjs src/domain/media.test.mjs src/infrastructure/backup/archive.test.mjs src/infrastructure/sharing/pdf.test.mjs src/application/routes.test.mjs src/application/backups.test.mjs src/application/sharing.test.mjs src/application/journeys.test.mjs src/application/journeyLifecycle.test.mjs src/application/itinerary.test.mjs src/application/vehicles.test.mjs src/application/expenses.test.mjs src/application/journal.test.mjs src/application/dashboard.test.mjs src/infrastructure/sqlite/SQLiteJourneyRepository.test.mjs src/infrastructure/sqlite/schema.test.mjs"
+  },
+  "dependencies": {
+    "expo": "~58.1.2",
+    "expo-file-system": "~58.0.17",
+    "expo-sqlite": "~58.0.18",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

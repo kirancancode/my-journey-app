@@ -1,6 +1,67 @@
-ï»¿# Itinerary â€” requirements
+# Itinerary — requirements
 
-**Status:** Not specified. This feature is deferred; no implementation is authorized by this placeholder.
+**Status:** Implemented under the user's whole-app authorization
 
-Create a reviewed feature specification with scope, user stories, traceable FR/NFR IDs, assumptions, dependencies, and open questions before implementation.
+**Version:** 1.0
+**Traceability:** BR-002, BR-005; NFR-001, NFR-002, NFR-006
+
+## User problem and value
+
+Travelers need a day-by-day plan attached to a journey, with daily endpoints and distance alongside an ordered schedule of stops, activities, stays, and sightseeing.
+
+## Scope
+
+- Open an itinerary from a journey.
+- Create, edit, and explicitly delete journey days with day number, date, starting/ending destinations, and planned/actual kilometers.
+- Create, edit, and explicitly delete ordered itinerary items of type Stop, Activity, Accommodation, or Sightseeing.
+- Each item may have title, details, place, planned start time, and planned end time.
+- Show days by travel date and day number; show items by position.
+- Allow planning for Draft/Planned/Ongoing/Completed journeys. Archived itineraries remain viewable but read-only.
+- Work offline and use stable IDs so later expenses and journal entries can associate with a day.
+
+## Out of scope
+
+Automatic route/distance calculations; GPS tracking; route-map editing; overnight time ranges; currency/expense records; journal/media; accommodation bookings; day templates; cross-journey copy; synchronization; export.
+
+## User stories
+
+- US-ITI-001: As a traveler, I want to divide a journey into dated travel days with daily endpoints and distance.
+- US-ITI-002: As a traveler, I want an ordered list of stops and activities for each day.
+- US-ITI-003: As a traveler, I want to correct or remove an itinerary item without deleting the journey.
+- US-ITI-004: As an offline traveler, I want itinerary changes to save locally without connectivity.
+
+## Functional requirements
+
+- FR-ITI-001: A user shall be able to add a day with a positive unique day number and valid `YYYY-MM-DD` date within the journey.
+- FR-ITI-002: A day may include starting/ending destinations and non-negative planned/actual kilometers.
+- FR-ITI-003: The user shall be able to edit and explicitly delete a day; deleting a day shall warn that its itinerary items are also removed.
+- FR-ITI-004: The user shall be able to add a Stop, Activity, Accommodation, or Sightseeing item to a day.
+- FR-ITI-005: Itinerary items shall appear in insertion order within a day and may include optional details, place, and local planned times.
+- FR-ITI-006: The user shall be able to edit and explicitly delete an itinerary item.
+- FR-ITI-007: Invalid day/item data shall be explained and shall not be written.
+- FR-ITI-008: An Archived journey shall allow viewing but not changing its days or items.
+- FR-ITI-009: Existing journey identity/status fields shall not be modified by itinerary operations.
+- FR-ITI-010: Expense and journal modules shall be able to associate records through the stable journey-day ID.
+
+## Non-functional requirements
+
+- NFR-ITI-001: All itinerary reads and writes shall work offline.
+- NFR-ITI-002: Day and item writes shall be atomic and use bound SQL parameters.
+- NFR-ITI-003: Deleting a day shall cascade its items only after explicit user confirmation.
+- NFR-ITI-004: Domain validation shall be independently testable.
+
+## Data and validation decisions
+
+- Day number is an integer greater than zero and unique per journey.
+- Travel date is an ISO calendar date and unique per journey.
+- Kilometers are non-negative decimal kilometers; blank is not recorded.
+- Day destinations are optional trimmed text up to 160 Unicode code points.
+- Item title is required and 1–160 Unicode code points; details/place are optional trimmed text.
+- Optional times use local `HH:MM` (24-hour) strings. If both are supplied, end must be later than start; overnight items are not supported in this version.
+- Item kinds are `stop`, `activity`, `accommodation`, and `sightseeing`.
+- Days/items are editable for every lifecycle except Archived.
+
+## Failure handling and security
+
+Show database read failures separately from empty itineraries. Preserve form values when a write fails. Report duplicate day number/date as a conflict without replacing another day. Use bound SQL parameters. No permissions or network services are needed.
 

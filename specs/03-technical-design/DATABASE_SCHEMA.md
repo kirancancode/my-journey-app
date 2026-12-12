@@ -1,17 +1,20 @@
-# Database schema proposal
+﻿# Database schema
 
-**Status:** Conceptual proposal; no migration is authorized by this document
+**Status:** Schema version 11 implemented; remote synchronization remains out of scope for the initial local-first release.
 
-| Entity | Purpose | Candidate relationships |
+| Entity | Purpose | Relationships |
 |---|---|---|
-| Journey | Title, description, mode, lifecycle, dates, origin/destination, vehicle | Has days, stops, tracks, expenses, journal/media links |
-| JourneyDay | Dated itinerary and actual/planned daily summary | Belongs to journey; has activities and day-linked records |
-| Stop | Ordered planned or actual place | Belongs to journey/day as appropriate |
-| Track / TrackPoint | Recording session and ordered timestamped fixes | Belongs to journey; points cascade only under explicit track deletion policy |
-| Expense | Amount, currency, category, date, notes, receipt reference | Belongs to journey; optionally day |
-| JournalEntry | Dated text entry | Belongs to journey; optionally day |
-| MediaAsset | Gallery reference or managed highlight metadata | Linked to journey/day/entry; file ownership/provenance explicit |
-| Vehicle | User-defined transport asset | Associated with journeys and records |
-| OdometerRecord / MaintenanceRecord | Vehicle history | Belongs to vehicle; optionally journey |
+| Journey | Title, mode, description, lifecycle | Has days, vehicle, routes, sessions, expenses, journal, media |
+| JourneyDay / ItineraryItem | Dated plan and ordered activities | Belongs to journey |
+| Vehicle / Odometer / Fuel / Maintenance | Vehicle data and history | Belongs to vehicle; optionally journey |
+| Expense / JourneyBudget | Currency-aware spending and budget | Belongs to journey; optionally day and receipt media |
+| JournalEntry | Dated written travel memory | Belongs to journey; optionally day |
+| GpsSession / GpsTrackPoint | Track state, current segment, and ordered timestamped coordinates with segment numbers | Session belongs to journey/day; points cascade with session; distance does not bridge segments |
+| PlannedRoute / RouteWaypoint | Named alternatives and ordered WGS84 coordinates | Route belongs to journey; points cascade with route |
+| MediaAsset | Reference/highlight metadata and provenance | Belongs to journey; optional day, journal entry, or expense |
 
-Every table requires stable primary key, creation/update timestamps, constraints, and documented deletion behavior before schema approval. Coordinates, currency, units, time zones, lifecycle enums, uniqueness, indexes, and migration policy are unresolved. The first proposed feature may use a deliberately smaller Journey table after its specification and technical plan are approved.
+## Migration history
+
+Migrations 1-5 create journey, itinerary, vehicle, expense, and budget tables. Migration 6 adds journal entries. Migration 7 adds GPS sessions and ordered points. Migration 8 adds route alternatives and waypoints. Migration 9 adds media metadata, provenance, safe managed paths, and optional journey/day/journal/expense associations. Migration 10 synchronizes receipt media associations with the expense's receipt link. Migration 11 adds session active-segment and point segment markers, preserving existing points as segment zero. Triggers preserve dependent records and clear optional associations when a day, journal entry, expense, or receipt association is deleted. Journey deletion cascades journey-owned data.
+
+Media binaries are not SQLite blobs. Portable backup uses a versioned ZIP manifest and SQLite snapshot. The archive codec, snapshot creation, document-provider handoff, preview, and explicit replacement restore are implemented. Platform round-trip validation remains outstanding.

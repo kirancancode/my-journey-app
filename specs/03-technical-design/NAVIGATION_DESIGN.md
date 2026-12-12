@@ -1,5 +1,7 @@
-# Navigation design proposal
+﻿# Navigation design
 
-**Status:** Initial proposal
+**Status:** Implemented local screen state machine in `App.tsx`; a navigation library is not required for current flows.
 
-Candidate top-level areas: Dashboard, Journeys, Track, Vehicles, and Settings/Backup. Journey detail can group overview, itinerary, route, expenses, and journal/media. Navigation library, deep links, accessibility semantics, and unsaved-change behavior are not selected. Avoid exposing screens for unimplemented modules. Initial Journey Management slice needs only a journey list and create flow, with a clear return path.
+The journey list links to Dashboard, Vehicles, Backup/Restore, Itinerary, Expenses, Journal, Route Plans, and Photos/Videos. Journey subfeatures receive the selected journey and return to the list. Archived journeys are read-only. Expense rows support receipt selection/removal. Backup/Restore is a global tool. Create/edit forms return to the list after save.
+
+Native GPS tracking controls and a map screen remain unwired. Sharing/export handoff beyond GPX/GeoJSON generation is pending. Introduce a navigation library only if deep links, nested stacks, or back-stack requirements justify it.

@@ -7,7 +7,7 @@
 - Initial release is single-user on one device; no account, synchronization, or hosted backend is needed for core use.
 - Local SQLite and managed files are the local source of truth; user-directed portable archives are the recovery boundary.
 - Android and iOS are targets, but exact OS versions and required native capabilities are not yet established.
-- Expo is a candidate, not a commitment; background GPS and map requirements may require native development builds.
+- Expo SDK 58 is selected for the first mobile feature; background GPS and map requirements may still require native development builds.
 - Only user-selected highlights are copied into managed media storage and included in complete backups.
 - Feature specifications beyond Journey Management will be written and approved when prioritized; placeholder files do not authorize implementation.
 
