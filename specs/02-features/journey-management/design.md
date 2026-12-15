@@ -44,7 +44,7 @@ Database initialization failure blocks writes and displays a retry action. Creat
 
 - Expo SDK 58 is the current stable release selected for a new project; Expo documents React Native 0.88, React 19.3, Android 7+, and iOS 16.4+ for this SDK ([SDK reference](https://docs.expo.dev/versions/v58.0.0/)).
 - The environment now runs Node 26.15 and dependencies are installed. Expo CLI starts and Metro exports Android and iOS bundles.
-- Expo's offline dependency check expects React Native 0.88.1, but the lockfile currently installs 0.88.0. The online check cannot reach the registry from this environment (`EACCES`), so that patch update remains pending.
+- Expo SDK 58 dependencies currently resolve to React Native 0.88.2. TypeScript compilation and Android JavaScript bundle export pass with the installed lockfile; physical native behavior remains for device validation.
 - Expo SDK 58 and `expo-sqlite` bundle compatibility is verified; native database behavior still requires device validation.
 - The SDK choice sets a minimum of Android 7 and iOS 16.4 for this implementation; verify the intended audience accepts that baseline.
 - No simulator/device is currently configured; persistence across process restart and offline behavior need later device validation.
@@ -60,3 +60,13 @@ Validation failure prevents write and identifies the field. Database unavailable
 ## Security and offline
 
 No network call is part of the flow. Journey details are private local data. Do not log title or description content. Permissions are not required for this slice.
+
+## Current journey list and detail navigation
+
+Journey planned start uses the shared local calendar and 24-hour time selector, both defaulting to the current local date/time. Migration 18 adds nullable `journeys.planned_start_time`; existing date-only values remain valid. Journey list and details summaries display the selected time when available. Calendar date remains an ISO local date and time is stored as local `HH:MM` without UTC conversion.
+
+Journey rows are queried with derived fields from `journey_days`, `gps_sessions`, and the associated vehicle: calendar date range, planned or actual kilometers as appropriate to lifecycle, pause-adjusted tracked duration, vehicle display name, and vehicle mode. These are query projections; no migration or persisted duplicate totals are introduced. Planned sorts by earliest date first, Completed by latest date first, then Ongoing, Drafts, and Archived by latest relevant date/creation timestamp.
+
+Every row is one accessible press target and opens `JourneyDetailsScreen`. The details hub routes to the existing journey tools and lifecycle/record-management operations. Bottom navigation and Android Back return from a journey tool to details, then from details to the list. Redundant screen-level back-to-list links are removed. Editing a selected journey returns to its updated details; creating a journey returns to the list.
+
+The optional planned-start input retains direct `YYYY-MM-DD` text entry and adds a dependency-free calendar modal with month navigation, accessible day targets, Cancel, and Clear date actions. Selected days are constructed as device-local calendar dates and serialized by calendar components, never via UTC conversion. The existing domain validation remains authoritative for manually entered values.

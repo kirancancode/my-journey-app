@@ -8,3 +8,12 @@
 - **AC-JRN-004 — Persistence failure:** Given local persistence fails, when the user submits valid input, then the app does not report success and presents an actionable retry path while retaining entered values where feasible.
 
 AC-JRN-004 is derived from FR-JRN-008/NFR-JRN-004 and is included in the feature validation scope.
+
+- **AC-JRN-010 — Ordered status groups:** Given journeys exist in several lifecycle states, when the list opens, then visible sections appear in Planned, Completed, Ongoing, Drafts, Archived order, with empty sections hidden.
+- **AC-JRN-011 — Compact journey summary:** Given a journey is listed, then its card shows name, date/date range, kilometers, tracked time, lifecycle status, and the associated vehicle mode icon; unavailable totals display an em dash.
+- **AC-JRN-012 — Journey details hub:** Given a listed journey, when the user taps its card, then its details hub opens and offers the existing advanced journey actions.
+- **AC-JRN-013 — Hierarchical return navigation:** Given a journey tool is open, when the user uses Android system Back, then Journey Details opens; from details, Back returns to the list.
+- **AC-JRN-014 — No redundant return control:** Given a journey sub-screen is open, then it does not display a Back to Journeys button; Android system Back provides the return path.
+- **AC-JRN-015 — Calendar date selection:** Given the user is creating or editing a journey, when they open the planned-start calendar and select a day, then the field shows that local calendar date as `YYYY-MM-DD` and it is saved with the journey.
+- **AC-JRN-017 — Calendar navigation and timezone safety:** Given the calendar is open, when the user changes months or selects a day, then month lengths/leap years are represented correctly and the selected date does not shift across timezones.
+- **AC-JRN-018 — Current date and time persistence:** Given a journey is created or edited, when the shared calendar/time selector opens, then it defaults to the current local date and time and saves both selected values without a timezone shift.

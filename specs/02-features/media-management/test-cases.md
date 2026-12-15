@@ -15,3 +15,4 @@
 | TC-MED-009 | AC-MED-004 | Revoke provider permission on phone | Item reports unavailable and journal stays usable | NOT TESTED |
 | TC-MED-010 | AC-MED-011 | Save valid capture time/coordinates, then try invalid time, out-of-range values, and a lone coordinate | Valid values persist; invalid updates leave the saved metadata unchanged | Implemented; manual phone validation pending |
 | TC-MED-011 | AC-MED-012 | Select JPEG fixtures with GPS/date EXIF, without EXIF, and with malformed/truncated EXIF | Valid values are extracted; missing/bad metadata is ignored; selection still completes | Parser implemented; manual phone/provider validation pending |
+| TC-MED-012 | AC-MED-013 | Open Photo map with items with and without coordinates; tap a marker | Only located items appear; marker reveals file name, caption, and coordinates | Manual Android phone validation pending |

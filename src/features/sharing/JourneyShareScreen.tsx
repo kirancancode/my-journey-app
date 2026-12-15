@@ -23,7 +23,7 @@ interface Props {
   journey: JourneySummary; itinerary: ItineraryRepository; expenses: ExpenseRepository; journal: JournalRepository;
   routes: RouteRepository; tracking: TrackingRepository; media: MediaRepository; onBack: () => void;
 }
-interface ExportData { days: Awaited<ReturnType<ItineraryRepository['listDays']>>; items: Record<string, Awaited<ReturnType<ItineraryRepository['listItems']>>>; expenses: Awaited<ReturnType<ExpenseRepository['listExpenses']>>; journal: Awaited<ReturnType<JournalRepository['listEntries']>>; routes: PlannedRoute[]; tracks: Awaited<ReturnType<TrackingRepository['listSessions']>>; highlights: Awaited<ReturnType<MediaRepository['listForJourney']>> }
+interface ExportData { days: Awaited<ReturnType<ItineraryRepository['listDays']>>; items: Record<string, Awaited<ReturnType<ItineraryRepository['listItems']>>>; stops: Record<string, Awaited<ReturnType<ItineraryRepository['listStops']>>>; expenses: Awaited<ReturnType<ExpenseRepository['listExpenses']>>; journal: Awaited<ReturnType<JournalRepository['listEntries']>>; routes: PlannedRoute[]; tracks: Awaited<ReturnType<TrackingRepository['listSessions']>>; highlights: Awaited<ReturnType<MediaRepository['listForJourney']>> }
 
 export function JourneyShareScreen({ journey, itinerary, expenses, journal, routes, tracking, media, onBack }: Props) {
   const [data, setData] = useState<ExportData>();
@@ -40,8 +40,10 @@ export function JourneyShareScreen({ journey, itinerary, expenses, journal, rout
         routes.listRoutes(journey.id), tracking.listSessions(journey.id), media.listForJourney(journey.id),
       ]);
       const itemRows = await Promise.all(days.map((day) => itinerary.listItems(day.id)));
+      const stopRows = await Promise.all(days.map((day) => itinerary.listStops(day.id)));
       const items = Object.fromEntries(days.map((day, index) => [day.id, itemRows[index] ?? []]));
-      setData({ days, items, expenses: expenseRows, journal: journalRows, routes: routeRows, tracks: sessions, highlights: mediaRows.filter(includeMediaFileInPortableExport) });
+      const stops = Object.fromEntries(days.map((day, index) => [day.id, stopRows[index] ?? []]));
+      setData({ days, items, stops, expenses: expenseRows, journal: journalRows, routes: routeRows, tracks: sessions, highlights: mediaRows.filter(includeMediaFileInPortableExport) });
     } catch { setError('Journey data could not be prepared for export.'); }
     finally { setLoading(false); }
   }, [expenses, itinerary, journey.id, journal, media, routes, tracking]);
@@ -83,7 +85,7 @@ export function JourneyShareScreen({ journey, itinerary, expenses, journal, rout
         'MYJOURNEY - TRAVEL SUMMARY', '', journey.title, `Travel mode: ${journey.mode}`, `Lifecycle: ${journey.lifecycle}`,
         ...(journey.description ? ['', journey.description] : []), '',
         `Days: ${data.days.length}`, `Expenses: ${data.expenses.length}`, `Journal entries: ${data.journal.length}`, `Route alternatives: ${data.routes.length}`, `Recorded GPS sessions: ${data.tracks.length}`,
-        ...data.days.flatMap((day) => [``, `DAY ${day.dayNumber} - ${day.travelDate}`, ...(day.startDestination ? [`Start: ${day.startDestination}`] : []), ...(day.endDestination ? [`End: ${day.endDestination}`] : []), ...(data.items[day.id] ?? []).map((item) => `- ${item.title}${item.details ? `: ${item.details}` : ''}`)]),
+        ...data.days.flatMap((day) => [``, `DAY ${day.dayNumber} - ${day.travelDate}`, ...(day.startDestination ? [`Start: ${day.startDestination}`] : []), ...(day.endDestination ? [`End: ${day.endDestination}`] : []), ...(data.stops[day.id] ?? []).map((stop) => `- ${stop.isDetour ? '[DETOUR] ' : ''}${stop.placeName} (${stop.status})${stop.arrivedAt ? ` arrived ${stop.arrivedAt}` : ''}${stop.departedAt ? ` completed ${stop.departedAt}` : ''}${stop.notes ? ` — ${stop.notes}` : ''}`), ...(data.items[day.id] ?? []).map((item) => `- ${item.title}${item.details ? `: ${item.details}` : ''}`)]),
         '', 'EXPENSES', ...data.expenses.map((expense) => `${expense.spentOn} - ${expense.category}: ${formatMinorAmount(expense.amountMinor, expense.currencyCode)} ${expense.currencyCode}`),
         '', 'JOURNAL', ...data.journal.map((entry) => `${entry.entryDate}${entry.title ? ` - ${entry.title}` : ''}: ${entry.body}`),
       ];
@@ -96,7 +98,7 @@ export function JourneyShareScreen({ journey, itinerary, expenses, journal, rout
   };
 
   return <ScrollView contentContainerStyle={styles.container}>
-    <Pressable accessibilityRole="button" onPress={onBack}><Text style={styles.back}>‹ Journeys</Text></Pressable>
+    
     <Text style={styles.eyebrow}>TAKE YOUR JOURNEY WITH YOU</Text><Text style={styles.title}>{journey.title}</Text>
     <Text style={styles.copy}>Create a portable ZIP with journey data, route GPX/GeoJSON, and only the managed highlights you select here. No hosted sharing service is used.</Text>
     {loading ? <ActivityIndicator color={COLORS.terracotta} style={{ marginTop: 20 }} /> : !data ? null : <>
@@ -118,7 +120,7 @@ function serializableJourney(journey: JourneySummary, data: ExportData, selected
     distanceMeters: calculateTrackDistance(session.points),
     points: session.points,
   }));
-  return { journey, days: data.days, itineraryItems: data.items, expenses: data.expenses, journalEntries: data.journal, routes: data.routes, gpsTracks: routeTracks, selectedHighlights: data.highlights.filter((asset) => selectedIds.has(asset.id)).map(({ id, fileName, mediaType, caption, tags, capturedAt, latitude, longitude }) => ({ id, fileName, mediaType, caption, tags, capturedAt, latitude, longitude })) };
+  return { journey, days: data.days, itineraryItems: data.items, dayStops: data.stops, expenses: data.expenses, journalEntries: data.journal, routes: data.routes, gpsTracks: routeTracks, selectedHighlights: data.highlights.filter((asset) => selectedIds.has(asset.id)).map(({ id, fileName, mediaType, caption, tags, capturedAt, latitude, longitude, journeyDayId, journeyDayStopId }) => ({ id, fileName, mediaType, caption, tags, capturedAt, latitude, longitude, journeyDayId, journeyDayStopId })) };
 }
 
 function safeName(value: string): string { return value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'journey'; }

@@ -3,3 +3,6 @@ node_modules/
 dist/
 web-build/
 npm-debug.log*
+/android/
+/ios/
+/.gradle-user-home/

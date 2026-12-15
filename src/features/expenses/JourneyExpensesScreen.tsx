@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { deleteExpense, readExpenseSummary, saveExpense, setJourneyBudget } from '../../application/expenses';
 import { EXPENSE_CATEGORIES, summarizeExpensesByDay, type Expense, type ExpenseCategory } from '../../domain/expense';
@@ -26,14 +26,14 @@ export function JourneyExpensesScreen({ journey, repository, itinerary, media, o
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-  const readOnly = journey.lifecycle === 'archived';
+  const readOnly = true;
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
       const [data, journeyDays] = await Promise.all([readExpenseSummary(repository, journey.id), itinerary.listDays(journey.id)]);
       setExpenses(data.expenses); setBudgets(data.budgets); setSummary(data.summary); setDays(journeyDays);
-    } catch { setError('Expenses could not be loaded. Your saved records have not been changed.'); }
+    } catch { setError('Expenses could not be loaded.'); }
     finally { setLoading(false); }
   }, [itinerary, journey.id, repository]);
   useEffect(() => { void load(); }, [load, retry]);
@@ -75,8 +75,8 @@ export function JourneyExpensesScreen({ journey, repository, itinerary, media, o
   };
 
   return <View style={styles.root}><ScrollView contentContainerStyle={styles.content}>
-    <Pressable accessibilityRole="button" onPress={onBack}><Text style={styles.back}>‹  Journeys</Text></Pressable>
-    <Text style={styles.eyebrow}>TRIP SPENDING</Text><Text style={styles.title}>{journey.title}</Text><Text style={styles.subtitle}>{readOnly ? 'Archived · view only' : 'Expenses and budgets, saved on this device'}</Text>
+    
+    <Text style={styles.eyebrow}>TRIP SPENDING</Text><Text style={styles.title}>{journey.title}</Text><Text style={styles.subtitle}>Costs recorded across places in this journey.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {loading ? <View style={styles.state}><ActivityIndicator color={COLORS.terracotta} /><Text style={styles.body}>Loading expense records…</Text></View> : <>
       <View style={styles.sectionHead}><Text style={styles.section}>Budget and totals</Text>{!readOnly ? <Pressable onPress={() => { setError(''); setBudgetForm(true); }}><Text style={styles.link}>＋ Budget</Text></Pressable> : null}</View>
@@ -125,3 +125,4 @@ function Buttons({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: () =>
 const styles = StyleSheet.create({
   root: { backgroundColor: COLORS.canvas, flex: 1 }, content: { padding: 22, paddingBottom: 40 }, back: { color: COLORS.terracotta, fontSize: 14, fontWeight: '700', marginBottom: 23 }, eyebrow: { color: COLORS.terracotta, fontSize: 10, fontWeight: '800', letterSpacing: 1.4 }, title: { color: COLORS.ink, fontSize: 30, fontWeight: '800', marginTop: 5 }, subtitle: { color: COLORS.secondary, fontSize: 13, marginTop: 6, marginBottom: 20 }, sectionHead: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, section: { color: COLORS.ink, fontSize: 17, fontWeight: '800', marginTop: 21, marginBottom: 10 }, link: { color: COLORS.terracotta, fontSize: 12, fontWeight: '800' }, add: { backgroundColor: COLORS.terracotta, borderRadius: 10, paddingHorizontal: 13, paddingVertical: 9 }, addText: { color: COLORS.white, fontSize: 12, fontWeight: '800' }, summaryCard: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 14, borderWidth: 1, marginBottom: 9, padding: 14 }, summaryHead: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between' }, currency: { color: COLORS.terracotta, fontSize: 12, fontWeight: '900', letterSpacing: 0.6 }, total: { color: COLORS.ink, fontSize: 21, fontWeight: '800' }, body: { color: COLORS.secondary, fontSize: 12, lineHeight: 18, marginTop: 5 }, categoryRow: { borderTopColor: COLORS.line, borderTopWidth: 1, color: COLORS.ink, fontSize: 12, marginTop: 8, paddingTop: 8 }, dayRow: { backgroundColor: COLORS.white, borderRadius: 10, marginBottom: 6, padding: 11 }, dayDate: { color: COLORS.ink, fontSize: 13, fontWeight: '700' }, empty: { alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 14, padding: 22 }, expenseCard: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 13, borderWidth: 1, marginBottom: 9, padding: 13 }, expenseTop: { alignItems: 'center', flexDirection: 'row' }, expenseTitle: { color: COLORS.ink, fontSize: 14, fontWeight: '800' }, expenseAmount: { color: COLORS.ink, fontSize: 14, fontWeight: '800' }, inline: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 10 }, delete: { color: COLORS.danger, fontSize: 12, fontWeight: '700' }, error: { backgroundColor: COLORS.softDanger, borderRadius: 10, color: COLORS.danger, fontSize: 12, lineHeight: 18, marginVertical: 10, padding: 11 }, state: { alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 14, padding: 20 }, modal: { flex: 1, justifyContent: 'flex-end' }, backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#00000066' }, sheet: { backgroundColor: COLORS.canvas, borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: '92%', padding: 22, paddingBottom: 30 }, formTitle: { color: COLORS.ink, fontSize: 20, fontWeight: '800', marginBottom: 15 }, field: { marginBottom: 12 }, label: { color: COLORS.secondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }, input: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 10, borderWidth: 1, color: COLORS.ink, minHeight: 45, paddingHorizontal: 12, paddingVertical: 10 }, multiline: { minHeight: 78, textAlignVertical: 'top' }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 13 }, chip: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 9, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7 }, chipSelected: { backgroundColor: COLORS.softTerracotta, borderColor: COLORS.terracotta }, chipText: { color: COLORS.ink, fontSize: 11, fontWeight: '700' }, cancel: { alignItems: 'center', borderColor: COLORS.line, borderRadius: 10, borderWidth: 1, flex: 1, padding: 12 }, save: { alignItems: 'center', backgroundColor: COLORS.terracotta, borderRadius: 10, flex: 1, padding: 12 }, saveText: { color: COLORS.white, fontSize: 13, fontWeight: '800' },
 });
+

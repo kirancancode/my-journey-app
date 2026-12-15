@@ -16,6 +16,7 @@ export interface JourneyDraftInput {
   mode: string;
   description?: string;
   plannedStartDate?: string;
+  plannedStartTime?: string;
 }
 
 export interface ValidatedJourneyDraft {
@@ -23,6 +24,7 @@ export interface ValidatedJourneyDraft {
   mode: TravelMode;
   description?: string;
   plannedStartDate?: string;
+  plannedStartTime?: string;
 }
 
 export interface JourneySummary {
@@ -33,7 +35,15 @@ export interface JourneySummary {
   lifecycle: JourneyLifecycle;
   createdAt: string;
   plannedStartDate?: string;
+  plannedStartTime?: string;
   vehicleId?: string;
+  journeyStartDate?: string;
+  journeyStartTime?: string;
+  journeyEndDate?: string;
+  totalKilometers?: number;
+  totalDurationSeconds?: number;
+  vehicleMode?: TravelMode;
+  vehicleName?: string;
 }
 
 export type JourneyValidationErrors = Partial<
@@ -93,6 +103,8 @@ export function validateJourneyDraft(input: JourneyDraftInput): {
   if (plannedStartDate && !isIsoCalendarDate(plannedStartDate)) {
     errors.plannedStartDate = 'Use a valid date in YYYY-MM-DD format.';
   }
+  const plannedStartTime = input.plannedStartTime?.trim() ?? '';
+  if (plannedStartTime && !isValidTime(plannedStartTime)) errors.plannedStartDate = 'Choose a valid start time.';
 
   if (Object.keys(errors).length > 0) return { errors };
 
@@ -104,6 +116,12 @@ export function validateJourneyDraft(input: JourneyDraftInput): {
       mode: input.mode as TravelMode,
       ...(description ? { description } : {}),
       ...(plannedStartDate ? { plannedStartDate } : {}),
+      ...(plannedStartTime ? { plannedStartTime } : {}),
     },
   };
+}
+
+function isValidTime(value: string): boolean {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return Boolean(match && Number(match[1]) < 24 && Number(match[2]) < 60);
 }

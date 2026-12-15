@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-export const CURRENT_DATABASE_VERSION = 11;
+export const CURRENT_DATABASE_VERSION = 18;
 
 export const VERSION_ONE_SCHEMA = `
   CREATE TABLE journeys (
@@ -342,6 +342,90 @@ const VERSION_ELEVEN_GPS_SEGMENTS = `
   PRAGMA user_version = 11;
 `;
 
+const VERSION_TWELVE_GPS_PAUSE_CLOCK = `
+  ALTER TABLE gps_sessions ADD COLUMN paused_at TEXT;
+  UPDATE gps_sessions SET paused_at = updated_at WHERE state IN ('paused', 'recovery_needed');
+  PRAGMA user_version = 12;
+`;
+
+const VERSION_THIRTEEN_DAY_STOPS = `
+  CREATE TABLE journey_day_stops (
+    id TEXT PRIMARY KEY NOT NULL,
+    journey_day_id TEXT NOT NULL REFERENCES journey_days(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    place_name TEXT NOT NULL CHECK(length(trim(place_name)) BETWEEN 1 AND 160),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(journey_day_id, position)
+  );
+  CREATE INDEX journey_day_stops_order_idx ON journey_day_stops(journey_day_id, position);
+  PRAGMA user_version = 13;
+`;
+
+const VERSION_FOURTEEN_STOP_PROGRESS = `
+  ALTER TABLE journey_day_stops ADD COLUMN status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'ongoing', 'completed'));
+  ALTER TABLE journey_day_stops ADD COLUMN arrived_at TEXT;
+  ALTER TABLE journey_day_stops ADD COLUMN departed_at TEXT;
+  PRAGMA user_version = 14;
+`;
+
+const VERSION_FIFTEEN_STOP_GPS_DETOURS = `
+  ALTER TABLE journey_day_stops ADD COLUMN completed_latitude REAL CHECK(completed_latitude IS NULL OR completed_latitude BETWEEN -90 AND 90);
+  ALTER TABLE journey_day_stops ADD COLUMN completed_longitude REAL CHECK(completed_longitude IS NULL OR completed_longitude BETWEEN -180 AND 180);
+  ALTER TABLE journey_day_stops ADD COLUMN stop_type TEXT NOT NULL DEFAULT 'planned' CHECK(stop_type IN ('planned', 'detour'));
+  PRAGMA user_version = 15;
+`;
+
+const VERSION_SIXTEEN_STOP_DETAILS = `
+  ALTER TABLE journey_day_stops ADD COLUMN notes TEXT;
+  ALTER TABLE journey_day_stops ADD COLUMN arrived_latitude REAL CHECK(arrived_latitude IS NULL OR arrived_latitude BETWEEN -90 AND 90);
+  ALTER TABLE journey_day_stops ADD COLUMN arrived_longitude REAL CHECK(arrived_longitude IS NULL OR arrived_longitude BETWEEN -180 AND 180);
+  ALTER TABLE expenses ADD COLUMN journey_day_stop_id TEXT REFERENCES journey_day_stops(id) ON DELETE SET NULL;
+  ALTER TABLE media_assets ADD COLUMN journey_day_stop_id TEXT REFERENCES journey_day_stops(id) ON DELETE SET NULL;
+  CREATE INDEX expenses_day_stop_idx ON expenses(journey_day_stop_id);
+  CREATE INDEX media_assets_day_stop_idx ON media_assets(journey_day_stop_id);
+  CREATE TRIGGER expenses_validate_day_stop_insert
+  BEFORE INSERT ON expenses WHEN NEW.journey_day_stop_id IS NOT NULL
+  BEGIN
+    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM journey_day_stops s WHERE s.id = NEW.journey_day_stop_id AND s.journey_day_id = NEW.journey_day_id)
+      THEN RAISE(ABORT, 'expense stop must belong to the selected day') END;
+  END;
+  CREATE TRIGGER expenses_validate_day_stop_update
+  BEFORE UPDATE OF journey_day_stop_id, journey_day_id ON expenses WHEN NEW.journey_day_stop_id IS NOT NULL
+  BEGIN
+    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM journey_day_stops s WHERE s.id = NEW.journey_day_stop_id AND s.journey_day_id = NEW.journey_day_id)
+      THEN RAISE(ABORT, 'expense stop must belong to the selected day') END;
+  END;
+  CREATE TRIGGER media_validate_day_stop_insert
+  BEFORE INSERT ON media_assets WHEN NEW.journey_day_stop_id IS NOT NULL
+  BEGIN
+    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM journey_day_stops s WHERE s.id = NEW.journey_day_stop_id AND s.journey_day_id = NEW.journey_day_id)
+      THEN RAISE(ABORT, 'media stop must belong to the selected day') END;
+  END;
+  CREATE TRIGGER media_validate_day_stop_update
+  BEFORE UPDATE OF journey_day_stop_id, journey_day_id ON media_assets WHEN NEW.journey_day_stop_id IS NOT NULL
+  BEGIN
+    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM journey_day_stops s WHERE s.id = NEW.journey_day_stop_id AND s.journey_day_id = NEW.journey_day_id)
+      THEN RAISE(ABORT, 'media stop must belong to the selected day') END;
+  END;
+  PRAGMA user_version = 16;
+`;
+
+const VERSION_SEVENTEEN_EVENT_TIMES = `
+  ALTER TABLE expenses ADD COLUMN spent_time TEXT CHECK(spent_time IS NULL OR spent_time GLOB '[0-2][0-9]:[0-5][0-9]');
+  ALTER TABLE journal_entries ADD COLUMN entry_time TEXT CHECK(entry_time IS NULL OR entry_time GLOB '[0-2][0-9]:[0-5][0-9]');
+  ALTER TABLE odometer_records ADD COLUMN recorded_time TEXT CHECK(recorded_time IS NULL OR recorded_time GLOB '[0-2][0-9]:[0-5][0-9]');
+  ALTER TABLE fuel_records ADD COLUMN recorded_time TEXT CHECK(recorded_time IS NULL OR recorded_time GLOB '[0-2][0-9]:[0-5][0-9]');
+  ALTER TABLE maintenance_records ADD COLUMN serviced_time TEXT CHECK(serviced_time IS NULL OR serviced_time GLOB '[0-2][0-9]:[0-5][0-9]');
+  PRAGMA user_version = 17;
+`;
+
+const VERSION_EIGHTEEN_PLANNED_TIMES = `
+  ALTER TABLE journeys ADD COLUMN planned_start_time TEXT CHECK(planned_start_time IS NULL OR planned_start_time GLOB '[0-2][0-9]:[0-5][0-9]');
+  ALTER TABLE journey_days ADD COLUMN travel_time TEXT CHECK(travel_time IS NULL OR travel_time GLOB '[0-2][0-9]:[0-5][0-9]');
+  PRAGMA user_version = 18;
+`;
+
 export async function initializeJourneySchema(database: SQLiteDatabase): Promise<void> {
   const versionResult = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
   let version = versionResult?.user_version ?? 0;
@@ -403,6 +487,34 @@ export async function initializeJourneySchema(database: SQLiteDatabase): Promise
   }
   if (version === 10) {
     await migrateJourneyVersionTenToEleven(database);
+    version = 11;
+  }
+  if (version === 11) {
+    await migrateJourneyVersionElevenToTwelve(database);
+    version = 12;
+  }
+  if (version === 12) {
+    await migrateJourneyVersionTwelveToThirteen(database);
+    version = 13;
+  }
+  if (version === 13) {
+    await migrateJourneyVersionThirteenToFourteen(database);
+    version = 14;
+  }
+  if (version === 14) {
+    await migrateJourneyVersionFourteenToFifteen(database);
+    version = 15;
+  }
+  if (version === 15) {
+    await migrateJourneyVersionFifteenToSixteen(database);
+    version = 16;
+  }
+  if (version === 16) {
+    await migrateJourneyVersionSixteenToSeventeen(database);
+    version = 17;
+  }
+  if (version === 17) {
+    await migrateJourneyVersionSeventeenToEighteen(database);
   }
 }
 
@@ -434,6 +546,36 @@ export async function migrateJourneyVersionTenToEleven(database: SQLiteDatabase)
   await database.withTransactionAsync(async () => {
     await database.execAsync(VERSION_ELEVEN_GPS_SEGMENTS);
   });
+}
+
+export async function migrateJourneyVersionElevenToTwelve(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => {
+    await database.execAsync(VERSION_TWELVE_GPS_PAUSE_CLOCK);
+  });
+}
+
+export async function migrateJourneyVersionTwelveToThirteen(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => { await database.execAsync(VERSION_THIRTEEN_DAY_STOPS); });
+}
+
+export async function migrateJourneyVersionThirteenToFourteen(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => { await database.execAsync(VERSION_FOURTEEN_STOP_PROGRESS); });
+}
+
+export async function migrateJourneyVersionFourteenToFifteen(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => { await database.execAsync(VERSION_FIFTEEN_STOP_GPS_DETOURS); });
+}
+
+export async function migrateJourneyVersionFifteenToSixteen(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => { await database.execAsync(VERSION_SIXTEEN_STOP_DETAILS); });
+}
+
+export async function migrateJourneyVersionSixteenToSeventeen(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => { await database.execAsync(VERSION_SEVENTEEN_EVENT_TIMES); });
+}
+
+export async function migrateJourneyVersionSeventeenToEighteen(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => { await database.execAsync(VERSION_EIGHTEEN_PLANNED_TIMES); });
 }
 
 export async function migrateJourneyVersionOneToTwo(database: SQLiteDatabase): Promise<void> {

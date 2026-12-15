@@ -15,4 +15,4 @@
 | TC-DASH-009 | AC-DASH-007 | Verify stopped-session durations sum and paused seconds are subtracted; recording, paused, and recovery-needed sessions are excluded. |
 
 
-Evidence: Earlier dashboard query checks cover lifecycle counts, actual distance, currency grouping, future planned journey selection, recent ordering, and vehicle distance including archived journeys. The new GPS duration aggregate is implemented but automated and physical-device validation remain NOT TESTED. Native tracking UI is pending.
+Evidence: Earlier dashboard query checks cover lifecycle counts, actual distance, currency grouping, future planned journey selection, recent ordering, and vehicle distance including archived journeys. GPS duration aggregation and native tracking UI are implemented; automated checks have not been rerun after the latest integration, and physical-device acceptance remains NOT TESTED.

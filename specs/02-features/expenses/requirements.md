@@ -24,6 +24,8 @@ Keep a portable, offline record of journey spending, optionally linked to a trav
 - FR-EXP-008: Reject invalid amount/date/currency/category; retain the form and explain persistence/conflict failures.
 - FR-EXP-009: Work offline and use bound parameters and transactional updates.
 - FR-EXP-010: Receipt association must not grant the app ownership of an original gallery file; removing the association does not delete originals.
+- FR-EXP-011: The journey-level Expenses screen shall be a read-only summary of spending across places; add/edit/delete shall be available from the associated place in Itinerary.
+- FR-EXP-012: Expense entry shall offer a local calendar date and editable HH:MM time, defaulting to the current local date/time; both values shall persist offline.
 
 ## Data decisions
 

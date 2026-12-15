@@ -1,6 +1,6 @@
 # Travel journal — acceptance criteria
 
-**Status:** Text and media association workflows implemented; Android file-provider and photo-map acceptance remain NOT TESTED/pending MapLibre.
+**Status:** Text and media association workflows and coordinate photo map implemented; Android file-provider and photo-map acceptance remain NOT TESTED.
 
 - **AC-JNL-001:** Given the device is offline, when a journal entry is added, then it is saved locally and appears after reload.
 - **AC-JNL-002:** Given entries have distinct dates, when timeline displays, then entries appear chronologically with title/body and day context.

@@ -5,7 +5,7 @@ export interface MediaAsset {
   id: string; journeyId: string; mediaType: MediaType; provenance: MediaProvenance; fileName: string;
   sourceUri?: string; managedRelativePath?: string; mimeType?: string; caption?: string; tags: string[];
   capturedAt?: string; latitude?: number; longitude?: number; availability: MediaAvailability;
-  journeyDayId?: string; journalEntryId?: string; expenseId?: string; createdAt: string; updatedAt: string;
+  journeyDayId?: string; journeyDayStopId?: string; journalEntryId?: string; expenseId?: string; createdAt: string; updatedAt: string;
 }
 
 export function validateMediaAsset(asset: MediaAsset): string | undefined {

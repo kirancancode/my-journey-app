@@ -12,6 +12,7 @@ export async function saveExpense(repository: ExpenseRepository, journeyId: stri
   const now = new Date().toISOString();
   const expense: Expense = {
     id: existing?.id ?? createLocalId('exp'), journeyId, ...validation.value,
+    ...(!validation.value.journeyDayStopId && existing?.journeyDayStopId && existing.journeyDayId === validation.value.journeyDayId ? { journeyDayStopId: existing.journeyDayStopId } : {}),
     ...(existing?.receiptMediaId ? { receiptMediaId: existing.receiptMediaId } : {}),
     createdAt: existing?.createdAt ?? now, updatedAt: now,
   };

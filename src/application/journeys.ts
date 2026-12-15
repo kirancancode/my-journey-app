@@ -78,7 +78,7 @@ export async function duplicateJourney(repository: JourneyRepository, id: string
     if (!source) return { ok: false, kind: 'not-found' };
     const suffix = ' (copy)';
     const title = `${Array.from(source.title).slice(0, 120 - Array.from(suffix).length).join('')}${suffix}`;
-    const validation = validateJourneyDraft({ title, mode: source.mode, description: source.description, plannedStartDate: source.plannedStartDate });
+    const validation = validateJourneyDraft({ title, mode: source.mode, description: source.description, plannedStartDate: source.plannedStartDate, plannedStartTime: source.plannedStartTime });
     if (!validation.value) return { ok: false, kind: 'persistence' };
     const journey: JourneySummary = { id: createLocalId('jrn'), ...validation.value, lifecycle: 'draft', createdAt: now };
     await repository.create(journey);

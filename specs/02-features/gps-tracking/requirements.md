@@ -1,6 +1,6 @@
 # GPS Tracking — requirements
 
-**Status:** Approved by user instruction to implement all product features. Version 1.0.
+**Status:** Approved by user instruction to implement all product features. Version 1.1.
 
 ## Scope and assumptions
 - Track one active session per journey using on-device location only.
@@ -33,6 +33,8 @@
 - NFR-GPS-002: Persist points incrementally so process death loses at most the current platform callback batch.
 - NFR-GPS-003: Permission denial or OS background limits must be reported without corrupting saved tracking data.
 - NFR-GPS-004: GPS collection must stop on explicit stop and must not claim guaranteed OS delivery.
+- NFR-GPS-005: A physical device location stream may be attributed to only one recording session at a time; starting or resuming another journey is rejected while one is recording.
+- NFR-GPS-006: Record pause start and accumulated pause duration so active elapsed time excludes both completed and current pauses.
 
 ## Dependencies and risks
 Expo native location and task packages, native configuration, platform permission text, and physical Android validation are required. Background execution is OS-controlled and cannot be proven by unit tests.

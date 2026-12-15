@@ -1,6 +1,6 @@
 # Dashboard — tasks
 
-**Status:** Dashboard data source and stopped-session duration aggregation implemented; native GPS UI and device acceptance remain pending.
+**Status:** Dashboard data source and stopped-session duration aggregation implemented; Android device acceptance remains pending.
 
 - [x] DASH-T01 Specify data sources, currency grouping, missing-value behavior, and user stories.
 - [x] DASH-T02 Implement query contract and local SQLite repository.

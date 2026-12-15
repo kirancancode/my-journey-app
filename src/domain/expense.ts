@@ -5,17 +5,17 @@ export const EXPENSE_CATEGORIES = ['fuel', 'food', 'accommodation', 'toll', 'par
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
 export interface Expense {
-  id: string; journeyId: string; journeyDayId?: string; category: ExpenseCategory; amountMinor: number;
-  currencyCode: string; spentOn: string; notes?: string; receiptMediaId?: string; createdAt: string; updatedAt: string;
+  id: string; journeyId: string; journeyDayId?: string; journeyDayStopId?: string; category: ExpenseCategory; amountMinor: number;
+  currencyCode: string; spentOn: string; spentTime?: string; notes?: string; receiptMediaId?: string; createdAt: string; updatedAt: string;
 }
 export interface ExpenseDraftInput {
-  category: string; amount: string; currencyCode: string; spentOn: string; journeyDayId?: string; notes?: string;
+  category: string; amount: string; currencyCode: string; spentOn: string; spentTime?: string; journeyDayId?: string; journeyDayStopId?: string; notes?: string;
 }
 export interface ValidatedExpenseInput {
-  category: ExpenseCategory; amountMinor: number; currencyCode: string; spentOn: string; journeyDayId?: string; notes?: string;
+  category: ExpenseCategory; amountMinor: number; currencyCode: string; spentOn: string; spentTime?: string; journeyDayId?: string; journeyDayStopId?: string; notes?: string;
 }
 export interface JourneyBudget { journeyId: string; currencyCode: string; budgetMinor: number; updatedAt: string }
-export type ExpenseErrors = Partial<Record<'category' | 'amount' | 'currencyCode' | 'spentOn' | 'notes', string>>;
+export type ExpenseErrors = Partial<Record<'category' | 'amount' | 'currencyCode' | 'spentOn' | 'spentTime' | 'notes', string>>;
 
 export function validateExpense(input: ExpenseDraftInput): { value?: ValidatedExpenseInput; errors: ExpenseErrors } {
   const errors: ExpenseErrors = {};
@@ -26,16 +26,22 @@ export function validateExpense(input: ExpenseDraftInput): { value?: ValidatedEx
   if (!/^[A-Z]{3}$/.test(currencyCode)) errors.currencyCode = 'Use a three-letter ISO currency code, such as INR.';
   const spentOn = input.spentOn.trim();
   if (!isIsoCalendarDate(spentOn)) errors.spentOn = 'Enter a valid date in YYYY-MM-DD format.';
+  const spentTime = input.spentTime?.trim() ?? '';
+  if (spentTime && !isValidTime(spentTime)) errors.spentTime = 'Enter a valid time in HH:MM format.';
   const notes = input.notes?.trim() ?? '';
   if (Array.from(notes).length > 1000) errors.notes = 'Use 1000 characters or fewer.';
   if (Object.keys(errors).length) return { errors };
   return { errors, value: {
     category: input.category as ExpenseCategory,
     amountMinor: money.minor!, currencyCode, spentOn,
+    ...(spentTime ? { spentTime } : {}),
     ...(input.journeyDayId?.trim() ? { journeyDayId: input.journeyDayId.trim() } : {}),
+    ...(input.journeyDayStopId?.trim() ? { journeyDayStopId: input.journeyDayStopId.trim() } : {}),
     ...(notes ? { notes } : {}),
   } };
 }
+
+function isValidTime(value: string): boolean { const match = /^(\d{2}):(\d{2})$/.exec(value); return Boolean(match && Number(match[1]) < 24 && Number(match[2]) < 60); }
 
 export function validateBudget(input: { amount: string; currencyCode: string }): { budgetMinor?: number; currencyCode?: string; error?: string } {
   const currencyCode = input.currencyCode.trim().toUpperCase();

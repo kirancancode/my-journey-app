@@ -43,6 +43,7 @@ Editing, deleting, duplicating, lifecycle transitions beyond initial Draft, plan
 - FR-JRN-007: Invalid input shall be explained inline or in an accessible form-level error and shall not be saved.
 - FR-JRN-008: If persistence fails, the application shall report failure and keep the user-provided form values available for retry where feasible.
 - FR-JRN-009: The journey list shall order records by creation time, newest first, with a deterministic tie-breaker.
+- FR-JRN-016: Journey start date and local time shall use the shared calendar/time selector, default to the current local date and time, and persist in SQLite.
 
 ## Non-functional requirements
 
@@ -69,3 +70,14 @@ Editing, deleting, duplicating, lifecycle transitions beyond initial Draft, plan
 ## Open decisions
 
 - Numeric performance targets, accessibility audit baseline, and release device matrix remain cross-cutting quality decisions.
+
+## Journey list and details hub (approved UI evolution)
+
+- FR-JRN-010: The journey list shall group records in Planned, Completed, Ongoing, Drafts, Archived order, hiding empty groups.
+- FR-JRN-011: A journey row shall show its title, journey date or date range, distance, tracked duration, lifecycle status, and associated vehicle mode icon.
+- FR-JRN-012: Selecting any part of a journey row shall open that journey's details hub.
+- FR-JRN-013: Journey Details shall expose existing itinerary, routes, tracking, expenses, journal, media, export, edit, status, duplicate, and delete operations.
+- FR-JRN-014: Journey subfeatures shall return to Journey Details through the bottom navigation action and Android system Back; Journey Details shall return to the list.
+- NFR-JRN-005: Summary values shall be read from local SQLite-derived journey-day, GPS-session, and vehicle data without a network request or schema migration.
+- FR-JRN-015: The user shall be able to choose or clear the optional planned start date using an in-app calendar while creating or editing a journey; the stored value shall remain a local-calendar `YYYY-MM-DD` date.
+- NFR-JRN-006: Calendar selection shall work offline and avoid timezone conversion that can change the selected calendar date.

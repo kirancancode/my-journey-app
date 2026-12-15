@@ -6,6 +6,8 @@
 
 Schema v4 adds `vehicles`, `odometer_records`, `fuel_records`, and `maintenance_records`. `journeys.vehicle_id` references `vehicles` with `ON DELETE SET NULL`; v1 does not expose hard-delete, only archive. Event tables reference a vehicle with cascade only after explicit vehicle deletion is later specified; v1 retains history by prohibiting deletion when events exist. Journey deletion sets optional event `journey_id` to null. Unique stable text IDs and ISO timestamps are used.
 
+Migration 17 adds nullable `recorded_time` to odometer/fuel events and `serviced_time` to maintenance events. Existing date-only history remains valid; new event forms default to current local date/time.
+
 Money uses integer minor units plus currency code. UI accepts decimal major units, validates against the currency exponent for the v1 supported set (all currencies default to 2 decimal places; zero- and three-decimal ISO exceptions are supported explicitly). Date-only values use YYYY-MM-DD; distances are kilometers; fuel volume is liters.
 
 ## Application contracts

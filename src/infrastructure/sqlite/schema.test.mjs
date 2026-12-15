@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -71,7 +71,7 @@ test('initializes a fresh database directly to the current schema version', asyn
 
   await initializeJourneySchema(driver);
 
-  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 11);
+  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 18);
   await driver.runAsync(
     `INSERT INTO journeys
       (id, title, mode, lifecycle, created_at)
@@ -400,7 +400,7 @@ test('migrates v8 to media metadata with safe journey associations and day unlin
   await driver.runAsync("INSERT INTO gps_sessions (id, journey_id, state, started_at, created_at, updated_at) VALUES ('gps_migrate', 'jrn_media', 'paused', 'now', 'now', 'now');");
   await driver.runAsync("INSERT INTO gps_track_points (id, session_id, sequence_number, recorded_at, latitude, longitude) VALUES ('gps_point_migrate', 'gps_migrate', 0, 'now', 1, 2);");
   await migrateJourneyVersionTenToEleven(driver);
-  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 11);
+  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 18);
   assert.equal((await driver.getFirstAsync("SELECT active_segment_number FROM gps_sessions WHERE id = 'gps_migrate';")).active_segment_number, 0);
   assert.equal((await driver.getFirstAsync("SELECT segment_number FROM gps_track_points WHERE id = 'gps_point_migrate';")).segment_number, 0);
   const trackingRepository = new SQLiteTrackingRepository(driver);
@@ -470,3 +470,4 @@ test('journey deletion cascades owned records and retains detached vehicle servi
   }
   assert.deepEqual({ ...await driver.getFirstAsync("SELECT vehicle_id, journey_id, serviced_on FROM maintenance_records WHERE id = 'service_keep';") }, { vehicle_id: 'veh_delete', journey_id: null, serviced_on: '2027-01-01' });
 });
+

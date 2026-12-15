@@ -22,14 +22,14 @@ export interface ValidatedVehicleDraft { name: string; mode: VehicleMode; make?:
 export type VehicleErrors = Partial<Record<'name' | 'mode' | 'make' | 'model' | 'identifier', string>>;
 
 export interface OdometerRecord {
-  id: string; vehicleId: string; journeyId?: string; recordedOn: string; kilometers: number; createdAt: string;
+  id: string; vehicleId: string; journeyId?: string; recordedOn: string; recordedTime?: string; kilometers: number; createdAt: string;
 }
 export interface FuelRecord {
-  id: string; vehicleId: string; journeyId?: string; recordedOn: string; odometerKm: number;
+  id: string; vehicleId: string; journeyId?: string; recordedOn: string; recordedTime?: string; odometerKm: number;
   liters: number; amountMinor: number; currencyCode: string; createdAt: string;
 }
 export interface MaintenanceRecord {
-  id: string; vehicleId: string; journeyId?: string; servicedOn: string; description: string;
+  id: string; vehicleId: string; journeyId?: string; servicedOn: string; servicedTime?: string; description: string;
   odometerKm?: number; amountMinor?: number; currencyCode?: string; createdAt: string;
 }
 
@@ -47,18 +47,20 @@ export function validateVehicleDraft(input: VehicleDraftInput): { value?: Valida
   return { errors, value: { name, mode: input.mode as VehicleMode, ...(make ? { make } : {}), ...(model ? { model } : {}), ...(identifier ? { identifier } : {}) } };
 }
 
-export function validateOdometer(input: { recordedOn: string; kilometers: string }, previousKm?: number): { value?: Omit<OdometerRecord, 'id' | 'vehicleId' | 'createdAt'>; error?: string } {
+export function validateOdometer(input: { recordedOn: string; recordedTime?: string; kilometers: string }, previousKm?: number): { value?: Omit<OdometerRecord, 'id' | 'vehicleId' | 'createdAt'>; error?: string } {
   const kilometers = Number(input.kilometers.trim());
   if (!isIsoCalendarDate(input.recordedOn.trim())) return { error: 'Enter a valid date in YYYY-MM-DD format.' };
   if (!Number.isFinite(kilometers) || kilometers < 0) return { error: 'Enter a non-negative odometer value.' };
   if (previousKm !== undefined && kilometers < previousKm) return { error: 'Odometer cannot be lower than the previous reading.' };
-  return { value: { recordedOn: input.recordedOn.trim(), kilometers } };
+  if (input.recordedTime && !validTime(input.recordedTime)) return { error: 'Enter a valid time in HH:MM format.' };
+  return { value: { recordedOn: input.recordedOn.trim(), ...(input.recordedTime ? { recordedTime: input.recordedTime } : {}), kilometers } };
 }
 
-export function validateFuelRecord(input: { recordedOn: string; odometerKm: string; liters: string; amount: string; currencyCode: string; previousOdometerKm?: number }): { value?: Omit<FuelRecord, 'id' | 'vehicleId' | 'journeyId' | 'createdAt' | 'amountMinor'> & { amountMinor: number }; error?: string } {
+export function validateFuelRecord(input: { recordedOn: string; recordedTime?: string; odometerKm: string; liters: string; amount: string; currencyCode: string; previousOdometerKm?: number }): { value?: Omit<FuelRecord, 'id' | 'vehicleId' | 'journeyId' | 'createdAt' | 'amountMinor'> & { amountMinor: number }; error?: string } {
   const odometerKm = Number(input.odometerKm.trim()), liters = Number(input.liters.trim()), amount = Number(input.amount.trim());
   const currencyCode = input.currencyCode.trim().toUpperCase();
   if (!isIsoCalendarDate(input.recordedOn.trim())) return { error: 'Enter a valid date in YYYY-MM-DD format.' };
+  if (input.recordedTime && !validTime(input.recordedTime)) return { error: 'Enter a valid time in HH:MM format.' };
   if (!Number.isFinite(odometerKm) || odometerKm < 0) return { error: 'Enter a non-negative odometer value.' };
   if (input.previousOdometerKm !== undefined && odometerKm < input.previousOdometerKm) return { error: 'Odometer cannot be lower than the previous reading.' };
   if (!Number.isFinite(liters) || liters <= 0) return { error: 'Enter a fuel volume greater than zero.' };
@@ -67,12 +69,13 @@ export function validateFuelRecord(input: { recordedOn: string; odometerKm: stri
   const money = parseMajorAmount(input.amount, currencyCode);
   if (money.error || money.minor === undefined) return { error: money.error };
   const amountMinor = money.minor;
-  return { value: { recordedOn: input.recordedOn.trim(), odometerKm, liters, amountMinor, currencyCode } };
+  return { value: { recordedOn: input.recordedOn.trim(), ...(input.recordedTime ? { recordedTime: input.recordedTime } : {}), odometerKm, liters, amountMinor, currencyCode } };
 }
 
-export function validateMaintenance(input: { servicedOn: string; description: string; odometerKm?: string; amount?: string; currencyCode?: string }): { value?: Omit<MaintenanceRecord, 'id' | 'vehicleId' | 'journeyId' | 'createdAt'>; error?: string } {
+export function validateMaintenance(input: { servicedOn: string; servicedTime?: string; description: string; odometerKm?: string; amount?: string; currencyCode?: string }): { value?: Omit<MaintenanceRecord, 'id' | 'vehicleId' | 'journeyId' | 'createdAt'>; error?: string } {
   const description = input.description.trim();
   if (!isIsoCalendarDate(input.servicedOn.trim())) return { error: 'Enter a valid service date in YYYY-MM-DD format.' };
+  if (input.servicedTime && !validTime(input.servicedTime)) return { error: 'Enter a valid time in HH:MM format.' };
   if (!description) return { error: 'Enter a service description.' };
   if (Array.from(description).length > 240) return { error: 'Use 240 characters or fewer for the description.' };
   const odometerValue = input.odometerKm?.trim() ?? '';
@@ -87,8 +90,10 @@ export function validateMaintenance(input: { servicedOn: string; description: st
   const money = amount === undefined ? undefined : parseMajorAmount(amountValue, currencyCode, true);
   if (money?.error) return { error: money.error };
   const amountMinor = money?.minor;
-  return { value: { servicedOn: input.servicedOn.trim(), description, ...(odometerKm !== undefined ? { odometerKm } : {}), ...(amountMinor !== undefined ? { amountMinor, currencyCode } : {}) } };
+  return { value: { servicedOn: input.servicedOn.trim(), ...(input.servicedTime ? { servicedTime: input.servicedTime } : {}), description, ...(odometerKm !== undefined ? { odometerKm } : {}), ...(amountMinor !== undefined ? { amountMinor, currencyCode } : {}) } };
 }
+
+function validTime(value: string) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim()); }
 
 export function calculateFuelEfficiency(records: readonly FuelRecord[]): number | undefined {
   const sorted = [...records].sort((a, b) => a.recordedOn.localeCompare(b.recordedOn) || a.createdAt.localeCompare(b.createdAt));

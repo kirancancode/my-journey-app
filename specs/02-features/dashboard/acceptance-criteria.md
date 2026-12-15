@@ -1,6 +1,6 @@
 # Dashboard — acceptance criteria
 
-**Status:** Core implemented and automated checks pass; phone acceptance remains NOT TESTED. GPS duration will appear after tracking integration.
+**Status:** Core and stopped-session duration aggregate implemented; phone acceptance remains NOT TESTED.
 
 - **AC-DASH-001:** Given journey records exist, when the dashboard opens offline, then total and lifecycle counts match SQLite.
 - **AC-DASH-002:** Given actual day kilometers exist, when totals display, then the dashboard sums actual values only and omits unavailable distance.

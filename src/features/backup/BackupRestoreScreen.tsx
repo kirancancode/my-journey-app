@@ -57,7 +57,7 @@ export function BackupRestoreScreen({ database, onBack }: { database: SQLiteData
   };
 
   return <ScrollView contentContainerStyle={styles.container}>
-    <Pressable accessibilityRole="button" onPress={onBack}><Text style={styles.back}>‹ Journeys</Text></Pressable>
+    
     <Text style={styles.eyebrow}>YOUR DATA</Text><Text style={styles.title}>Backup & restore</Text>
     <Text style={styles.copy}>Save a portable copy to a folder you choose, or inspect a backup before replacing this library. Everything works offline.</Text>
     <View style={styles.card}>

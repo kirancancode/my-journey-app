@@ -24,6 +24,7 @@ Maintain local records for vehicles used on journeys and track their odometer, f
 - FR-VEH-007: Show chronological vehicle history and derived distance/fuel efficiency where enough compatible observations exist.
 - FR-VEH-008: Reject invalid entries and preserve existing rows; all operations work offline.
 - FR-VEH-009: A vehicle linked to any journey or history row cannot be hard deleted; remove it through an explicit archive action that preserves history.
+- FR-VEH-010: Odometer, fuel, and maintenance event forms shall select a calendar date and HH:MM time, defaulted to the current local date/time; selected event times persist offline.
 
 ## Data rules
 

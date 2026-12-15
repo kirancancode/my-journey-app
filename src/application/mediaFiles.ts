@@ -19,7 +19,7 @@ export async function pickReceiptFile(): Promise<PickedMedia | undefined> {
   return { uri: file.uri, name: file.name, ...(file.type ? { mimeType: file.type } : {}), ...(file.size ? { sizeBytes: file.size } : {}), ...(await readCaptureMetadata(file.uri, file.name, file.type)) };
 }
 
-export function mediaAssetFromSelection(input: { journeyId: string; selected: PickedMedia; mediaType: MediaType; now?: string; journeyDayId?: string; journalEntryId?: string; expenseId?: string }): MediaAsset {
+export function mediaAssetFromSelection(input: { journeyId: string; selected: PickedMedia; mediaType: MediaType; now?: string; journeyDayId?: string; journeyDayStopId?: string; journalEntryId?: string; expenseId?: string }): MediaAsset {
   const now = input.now ?? new Date().toISOString();
   const id = createLocalId('media');
   const mediaType = input.mediaType === 'receipt' ? 'receipt' : input.mediaType;
@@ -30,6 +30,7 @@ export function mediaAssetFromSelection(input: { journeyId: string; selected: Pi
     ...(input.selected.capturedAt ? { capturedAt: input.selected.capturedAt } : {}),
     ...(input.selected.latitude !== undefined && input.selected.longitude !== undefined ? { latitude: input.selected.latitude, longitude: input.selected.longitude } : {}),
     ...(input.journeyDayId ? { journeyDayId: input.journeyDayId } : {}),
+    ...(input.journeyDayStopId ? { journeyDayStopId: input.journeyDayStopId } : {}),
     ...(input.journalEntryId ? { journalEntryId: input.journalEntryId } : {}),
     ...(input.expenseId ? { expenseId: input.expenseId } : {}),
   };

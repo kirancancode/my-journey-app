@@ -1,6 +1,6 @@
 # System architecture
 
-**Status:** Proposed baseline, pending review
+**Status:** Approved baseline; current feature implementation is tracked in the roadmap and traceability matrix.
 
 ## Context and boundaries
 
@@ -34,14 +34,14 @@ User commands validate in application/domain code, commit related structured cha
 
 ## Quality attributes
 
-Offline reliability, data integrity, portability, privacy, and maintainability take priority. Map tile availability and background location behavior depend on platform policies and selected providers and must be confirmed before those features are specified for implementation.
+Offline reliability, data integrity, portability, privacy, and maintainability take priority. Essential journey records, route editing, GPS persistence, and exports work locally. Online map tiles and background location behavior depend on platform policies and selected providers and require Android phone validation.
 
 ## Decisions and unresolved choices
 
-- React Native and TypeScript are preferred; Expo suitability and native development-build requirements are open.
-- SQLite is the proposed source of truth; SQLite binding and migration library are not selected.
-- MapLibre is preferred; tile source, routing, geocoding, licensing, region download mechanism, and attribution remain open.
+- React Native, TypeScript, Expo SDK 58, and native development builds are selected.
+- Expo SQLite is the source of truth; migrations are maintained in the repository.
+- MapLibre is selected. OpenFreeMap Liberty provides an optional OSM-compatible basemap and bounded offline packs; routing/geocoding provider remains open.
 - Optional laptop backup is future scope, not a dependency.
 - Multi-user readiness means stable ownership boundaries and portable identifiers, not synchronization support.
 
-Significant selections belong in ADRs under `specs/05-decisions/ADR/` after review.
+Significant selections and remaining provider decisions belong in ADRs under `specs/05-decisions/ADR/`.

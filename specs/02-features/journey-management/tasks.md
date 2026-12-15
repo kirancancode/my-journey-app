@@ -11,3 +11,17 @@
 - [x] JRN-T07 Synchronize design, test cases, task status, and changelog; record environment limitation.
 
 Affected source files and selected dependencies are listed in the approved design.
+
+## Journey list and details UI evolution
+
+- [x] JRN-T08 Add repository projections for journey dates, day distance, tracked duration, and associated vehicle details without a schema change.
+- [x] JRN-T09 Replace action-heavy rows with ordered lifecycle sections and compact tappable journey summaries.
+- [x] JRN-T10 Add Journey Details hub for existing advanced journey operations.
+- [x] JRN-T11 Route bottom/system back through Details to Journeys and remove duplicate top back controls.
+- [x] JRN-T12 Synchronize requirements, design, acceptance criteria, navigation design, traceability, and changelog.
+- [ ] JRN-T13 Validate the revised layout and journey navigation manually on the user's Android phone.
+- [x] JRN-T14 Add a shared offline calendar and time selector with current local date/time defaults for planned starts.
+- [x] JRN-T15 Persist selected journey start date/time using migration 18 and display time in journey summaries.
+- [x] JRN-T16 Synchronize date-picker requirements, design, acceptance criteria, and manual test cases.
+- [ ] JRN-T17 Validate calendar interactions and date persistence manually on the user's Android phone.
+- [ ] JRN-T18 Validate current-time defaults, time selection, and persistence manually on the user's Android phone.

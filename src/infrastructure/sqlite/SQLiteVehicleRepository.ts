@@ -18,9 +18,9 @@ export interface VehicleRepository {
 }
 
 interface VehicleRow { id: string; name: string; mode: Vehicle['mode']; make: string | null; model: string | null; identifier: string | null; is_archived: number; created_at: string; updated_at: string }
-interface OdometerRow { id: string; vehicle_id: string; journey_id: string | null; recorded_on: string; kilometers: number; created_at: string }
-interface FuelRow { id: string; vehicle_id: string; journey_id: string | null; recorded_on: string; odometer_km: number; liters: number; amount_minor: number; currency_code: string; created_at: string }
-interface MaintenanceRow { id: string; vehicle_id: string; journey_id: string | null; serviced_on: string; description: string; odometer_km: number | null; amount_minor: number | null; currency_code: string | null; created_at: string }
+interface OdometerRow { id: string; vehicle_id: string; journey_id: string | null; recorded_on: string; recorded_time: string | null; kilometers: number; created_at: string }
+interface FuelRow { id: string; vehicle_id: string; journey_id: string | null; recorded_on: string; recorded_time: string | null; odometer_km: number; liters: number; amount_minor: number; currency_code: string; created_at: string }
+interface MaintenanceRow { id: string; vehicle_id: string; journey_id: string | null; serviced_on: string; serviced_time: string | null; description: string; odometer_km: number | null; amount_minor: number | null; currency_code: string | null; created_at: string }
 
 export class SQLiteVehicleRepository implements VehicleRepository {
   private readonly database: SQLiteDatabase;
@@ -65,43 +65,43 @@ export class SQLiteVehicleRepository implements VehicleRepository {
 
   async listOdometer(vehicleId: string): Promise<OdometerRecord[]> {
     const rows = await this.database.getAllAsync<OdometerRow>(
-      `SELECT id, vehicle_id, journey_id, recorded_on, kilometers, created_at FROM odometer_records WHERE vehicle_id = ? ORDER BY recorded_on, created_at, id;`, vehicleId,
+      `SELECT id, vehicle_id, journey_id, recorded_on, recorded_time, kilometers, created_at FROM odometer_records WHERE vehicle_id = ? ORDER BY recorded_on, recorded_time, created_at, id;`, vehicleId,
     );
-    return rows.map((row) => ({ id: row.id, vehicleId: row.vehicle_id, ...(row.journey_id ? { journeyId: row.journey_id } : {}), recordedOn: row.recorded_on, kilometers: row.kilometers, createdAt: row.created_at }));
+    return rows.map((row) => ({ id: row.id, vehicleId: row.vehicle_id, ...(row.journey_id ? { journeyId: row.journey_id } : {}), recordedOn: row.recorded_on, ...(row.recorded_time ? { recordedTime: row.recorded_time } : {}), kilometers: row.kilometers, createdAt: row.created_at }));
   }
 
   async addOdometer(record: OdometerRecord): Promise<void> {
     await this.database.runAsync(
-      'INSERT INTO odometer_records (id, vehicle_id, journey_id, recorded_on, kilometers, created_at) VALUES (?, ?, ?, ?, ?, ?);',
-      record.id, record.vehicleId, record.journeyId ?? null, record.recordedOn, record.kilometers, record.createdAt,
+      'INSERT INTO odometer_records (id, vehicle_id, journey_id, recorded_on, recorded_time, kilometers, created_at) VALUES (?, ?, ?, ?, ?, ?, ?);',
+      record.id, record.vehicleId, record.journeyId ?? null, record.recordedOn, record.recordedTime ?? null, record.kilometers, record.createdAt,
     );
   }
 
   async listFuel(vehicleId: string): Promise<FuelRecord[]> {
     const rows = await this.database.getAllAsync<FuelRow>(
-      `SELECT id, vehicle_id, journey_id, recorded_on, odometer_km, liters, amount_minor, currency_code, created_at FROM fuel_records WHERE vehicle_id = ? ORDER BY recorded_on, created_at, id;`, vehicleId,
+      `SELECT id, vehicle_id, journey_id, recorded_on, recorded_time, odometer_km, liters, amount_minor, currency_code, created_at FROM fuel_records WHERE vehicle_id = ? ORDER BY recorded_on, recorded_time, created_at, id;`, vehicleId,
     );
-    return rows.map((row) => ({ id: row.id, vehicleId: row.vehicle_id, ...(row.journey_id ? { journeyId: row.journey_id } : {}), recordedOn: row.recorded_on, odometerKm: row.odometer_km, liters: row.liters, amountMinor: row.amount_minor, currencyCode: row.currency_code, createdAt: row.created_at }));
+    return rows.map((row) => ({ id: row.id, vehicleId: row.vehicle_id, ...(row.journey_id ? { journeyId: row.journey_id } : {}), recordedOn: row.recorded_on, ...(row.recorded_time ? { recordedTime: row.recorded_time } : {}), odometerKm: row.odometer_km, liters: row.liters, amountMinor: row.amount_minor, currencyCode: row.currency_code, createdAt: row.created_at }));
   }
 
   async addFuel(record: FuelRecord): Promise<void> {
     await this.database.runAsync(
-      'INSERT INTO fuel_records (id, vehicle_id, journey_id, recorded_on, odometer_km, liters, amount_minor, currency_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);',
-      record.id, record.vehicleId, record.journeyId ?? null, record.recordedOn, record.odometerKm, record.liters, record.amountMinor, record.currencyCode, record.createdAt,
+      'INSERT INTO fuel_records (id, vehicle_id, journey_id, recorded_on, recorded_time, odometer_km, liters, amount_minor, currency_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
+      record.id, record.vehicleId, record.journeyId ?? null, record.recordedOn, record.recordedTime ?? null, record.odometerKm, record.liters, record.amountMinor, record.currencyCode, record.createdAt,
     );
   }
 
   async listMaintenance(vehicleId: string): Promise<MaintenanceRecord[]> {
     const rows = await this.database.getAllAsync<MaintenanceRow>(
-      `SELECT id, vehicle_id, journey_id, serviced_on, description, odometer_km, amount_minor, currency_code, created_at FROM maintenance_records WHERE vehicle_id = ? ORDER BY serviced_on, created_at, id;`, vehicleId,
+      `SELECT id, vehicle_id, journey_id, serviced_on, serviced_time, description, odometer_km, amount_minor, currency_code, created_at FROM maintenance_records WHERE vehicle_id = ? ORDER BY serviced_on, serviced_time, created_at, id;`, vehicleId,
     );
-    return rows.map((row) => ({ id: row.id, vehicleId: row.vehicle_id, ...(row.journey_id ? { journeyId: row.journey_id } : {}), servicedOn: row.serviced_on, description: row.description, ...(row.odometer_km != null ? { odometerKm: row.odometer_km } : {}), ...(row.amount_minor != null ? { amountMinor: row.amount_minor } : {}), ...(row.currency_code ? { currencyCode: row.currency_code } : {}), createdAt: row.created_at }));
+    return rows.map((row) => ({ id: row.id, vehicleId: row.vehicle_id, ...(row.journey_id ? { journeyId: row.journey_id } : {}), servicedOn: row.serviced_on, ...(row.serviced_time ? { servicedTime: row.serviced_time } : {}), description: row.description, ...(row.odometer_km != null ? { odometerKm: row.odometer_km } : {}), ...(row.amount_minor != null ? { amountMinor: row.amount_minor } : {}), ...(row.currency_code ? { currencyCode: row.currency_code } : {}), createdAt: row.created_at }));
   }
 
   async addMaintenance(record: MaintenanceRecord): Promise<void> {
     await this.database.runAsync(
-      'INSERT INTO maintenance_records (id, vehicle_id, journey_id, serviced_on, description, odometer_km, amount_minor, currency_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);',
-      record.id, record.vehicleId, record.journeyId ?? null, record.servicedOn, record.description, record.odometerKm ?? null, record.amountMinor ?? null, record.currencyCode ?? null, record.createdAt,
+      'INSERT INTO maintenance_records (id, vehicle_id, journey_id, serviced_on, serviced_time, description, odometer_km, amount_minor, currency_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
+      record.id, record.vehicleId, record.journeyId ?? null, record.servicedOn, record.servicedTime ?? null, record.description, record.odometerKm ?? null, record.amountMinor ?? null, record.currencyCode ?? null, record.createdAt,
     );
   }
 

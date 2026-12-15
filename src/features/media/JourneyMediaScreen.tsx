@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+﻿import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { File } from 'expo-file-system';
 import type { JourneySummary } from '../../domain/journey.ts';
 import type { MediaAsset } from '../../domain/media.ts';
@@ -9,6 +9,8 @@ import type { JourneyDay } from '../../domain/itinerary.ts';
 import { addSelectedMedia, pickJourneyMedia, preserveJourneyHighlight } from '../../application/mediaFiles.ts';
 import { validateMediaAsset } from '../../domain/media.ts';
 import { COLORS } from '../journeys/journeyStyles';
+import { JourneyPhotoMap } from './JourneyPhotoMap';
+import { appManagedFile } from '../../infrastructure/files/ExpoDocumentProvider';
 
 export function JourneyMediaScreen({ journey, repository, itinerary, onBack }: { journey: JourneySummary; repository: MediaRepository; itinerary: ItineraryRepository; onBack: () => void }) {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
@@ -18,7 +20,7 @@ export function JourneyMediaScreen({ journey, repository, itinerary, onBack }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const readOnly = journey.lifecycle === 'archived';
+  const readOnly = true;
   const load = useCallback(async () => {
     try { const [mediaRows, dayRows] = await Promise.all([repository.listForJourney(journey.id), itinerary.listDays(journey.id)]); setAssets(mediaRows); setDays(dayRows); setError(''); }
     catch { setError('Travel media could not be loaded.'); }
@@ -70,9 +72,9 @@ export function JourneyMediaScreen({ journey, repository, itinerary, onBack }: {
   ]);
 
   return <ScrollView contentContainerStyle={styles.container}>
-    <Pressable accessibilityRole="button" onPress={onBack}><Text style={styles.back}>‹ Journeys</Text></Pressable>
+    
     <Text style={styles.eyebrow}>PHOTOS, VIDEOS & FILES</Text><Text style={styles.title}>{journey.title}</Text>
-    <Text style={styles.copy}>Choose items explicitly. MyJourney does not scan your gallery. References keep original files where provider access allows; Journey Highlights are copied into app-managed storage.</Text>
+    <Text style={styles.copy}>View photos, videos, and files collected across this journey. Add and manage them from a place in the itinerary.</Text>
     {!readOnly && <>
       <Text style={styles.label}>Associate with a travel day (optional)</Text>
       <View style={styles.dayOptions}><Pressable onPress={() => setSelectedDayId('')} style={[styles.dayChip, !selectedDayId && styles.dayChipSelected]}><Text style={styles.dayText}>Journey</Text></Pressable>{days.map((day) => <Pressable key={day.id} onPress={() => setSelectedDayId(day.id)} style={[styles.dayChip, selectedDayId === day.id && styles.dayChipSelected]}><Text style={styles.dayText}>Day {day.dayNumber}</Text></Pressable>)}</View>
@@ -80,7 +82,14 @@ export function JourneyMediaScreen({ journey, repository, itinerary, onBack }: {
     </>}
     {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {loading ? <ActivityIndicator color={COLORS.terracotta} style={{ marginTop: 20 }} /> : assets.length === 0 ? <View style={styles.card}><Text style={styles.copy}>No selected media is associated with this journey.</Text></View> : assets.map((asset) => <MediaCard key={asset.id} asset={asset} days={days} editable={!readOnly} onSave={(caption, tags, journeyDayId, capturedAt, latitude, longitude) => { const updated = { ...asset, caption, tags, journeyDayId, capturedAt, latitude, longitude, updatedAt: new Date().toISOString() }; const validationError = validateMediaAsset(updated); if (validationError) { setError(validationError); return; } void repository.save(updated).then(load).catch(() => setError('Media details could not be saved.')); }} onCheck={() => void checkAccess(asset)} onHighlight={() => void preserve(asset)} onRemove={() => remove(asset)} />)}
+    {!loading ? <Text style={styles.copy}>Photos {assets.filter((item) => item.mediaType === 'photo').length} · Videos {assets.filter((item) => item.mediaType === 'video').length}</Text> : null}
+    {loading ? <ActivityIndicator color={COLORS.terracotta} style={{ marginTop: 20 }} /> : assets.length === 0 ? <View style={styles.card}><Text style={styles.copy}>No selected media is associated with this journey.</Text></View> : <>
+      <JourneyPhotoMap assets={assets} />
+      <Text style={styles.section}>Photos ({assets.filter((item) => item.mediaType === 'photo').length})</Text>
+      {assets.filter((item) => item.mediaType === 'photo').map((asset) => <MediaCard key={asset.id} asset={asset} days={days} editable={!readOnly} onSave={(caption, tags, journeyDayId, capturedAt, latitude, longitude) => { const updated = { ...asset, caption, tags, journeyDayId, capturedAt, latitude, longitude, updatedAt: new Date().toISOString() }; const validationError = validateMediaAsset(updated); if (validationError) { setError(validationError); return; } void repository.save(updated).then(load).catch(() => setError('Media details could not be saved.')); }} onCheck={() => void checkAccess(asset)} onHighlight={() => void preserve(asset)} onRemove={() => remove(asset)} />)}
+      <Text style={styles.section}>Videos ({assets.filter((item) => item.mediaType === 'video').length})</Text>
+      {assets.filter((item) => item.mediaType === 'video').map((asset) => <MediaCard key={asset.id} asset={asset} days={days} editable={!readOnly} onSave={(caption, tags, journeyDayId, capturedAt, latitude, longitude) => { const updated = { ...asset, caption, tags, journeyDayId, capturedAt, latitude, longitude, updatedAt: new Date().toISOString() }; const validationError = validateMediaAsset(updated); if (validationError) { setError(validationError); return; } void repository.save(updated).then(load).catch(() => setError('Media details could not be saved.')); }} onCheck={() => void checkAccess(asset)} onHighlight={() => void preserve(asset)} onRemove={() => remove(asset)} />)}
+    </>}
   </ScrollView>;
 }
 
@@ -91,9 +100,12 @@ function MediaCard({ asset, days, editable, onSave, onCheck, onHighlight, onRemo
   const [capturedAt, setCapturedAt] = useState(asset.capturedAt ?? '');
   const [latitude, setLatitude] = useState(asset.latitude === undefined ? '' : String(asset.latitude));
   const [longitude, setLongitude] = useState(asset.longitude === undefined ? '' : String(asset.longitude));
+  const [preview, setPreview] = useState(false);
   const dayName = days.find((day) => day.id === asset.journeyDayId)?.dayNumber;
   const isReference = asset.provenance !== 'managed_highlight';
+  const uri = asset.sourceUri ?? (asset.managedRelativePath ? appManagedFile(asset.managedRelativePath).uri : '');
   return <View style={styles.card}>
+    {asset.mediaType === 'photo' && asset.availability === 'available' ? <Pressable accessibilityRole="button" accessibilityLabel={`Preview ${asset.fileName}`} onPress={() => setPreview(true)}><Image source={{ uri }} style={styles.thumbnail} resizeMode="cover" /></Pressable> : asset.mediaType === 'video' ? <Pressable accessibilityRole="button" accessibilityLabel={`Open video ${asset.fileName}`} onPress={() => { if (asset.sourceUri) void Linking.openURL(asset.sourceUri); }} style={styles.video}><Text style={styles.videoIcon}>▶</Text></Pressable> : null}
     <Text style={styles.itemTitle}>{asset.fileName}</Text>
     <Text style={styles.copy}>{asset.mediaType} · {asset.provenance.replaceAll('_', ' ')} · {asset.availability.replaceAll('_', ' ')}{dayName ? ` · Day ${dayName}` : ''}</Text>
     {(asset.capturedAt || asset.latitude !== undefined) && <Text style={styles.copy}>{asset.capturedAt ? `Captured ${asset.capturedAt}` : ''}{asset.latitude !== undefined ? ` · ${asset.latitude.toFixed(5)}, ${asset.longitude?.toFixed(5)}` : ''}</Text>}
@@ -115,15 +127,18 @@ function MediaCard({ asset, days, editable, onSave, onCheck, onHighlight, onRemo
         {isReference && <Pressable onPress={onCheck}><Text style={styles.link}>Check file access</Text></Pressable>}
         <Pressable onPress={onRemove}><Text style={styles.remove}>Remove</Text></Pressable></View>
     </> : asset.caption ? <Text style={styles.copy}>{asset.caption}</Text> : null}
+    <Modal visible={preview} transparent animationType="fade" onRequestClose={() => setPreview(false)}><Pressable style={styles.preview} onPress={() => setPreview(false)}><Image source={{ uri }} style={styles.previewImage} resizeMode="contain" /></Pressable></Modal>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: '#F7F5F0', padding: 22, paddingBottom: 45 }, back: { color: COLORS.terracotta, fontSize: 13, fontWeight: '700', paddingVertical: 10 },
+  container: { backgroundColor: '#F7F5F0', padding: 22, paddingBottom: 45 }, section: { color: COLORS.ink, fontSize: 17, fontWeight: '800', marginTop: 18 }, back: { color: COLORS.terracotta, fontSize: 13, fontWeight: '700', paddingVertical: 10 },
   eyebrow: { color: COLORS.terracotta, fontSize: 10, fontWeight: '800', letterSpacing: 1.3 }, title: { color: COLORS.ink, fontSize: 28, fontWeight: '800', marginTop: 6 },
   copy: { color: COLORS.secondary, fontSize: 13, lineHeight: 19, marginTop: 7 }, button: { alignItems: 'center', backgroundColor: COLORS.terracotta, borderRadius: 11, marginTop: 15, padding: 13 }, buttonText: { color: '#FFF', fontSize: 13, fontWeight: '800' },
   notice: { color: COLORS.green, fontSize: 12, lineHeight: 18, marginTop: 12 }, error: { color: COLORS.danger, fontSize: 12, lineHeight: 18, marginTop: 12 }, card: { backgroundColor: '#FFF', borderColor: '#E6E8E5', borderRadius: 14, borderWidth: 1, marginTop: 12, padding: 14 },
-  itemTitle: { color: COLORS.ink, fontSize: 15, fontWeight: '800' }, input: { backgroundColor: '#FFF', borderColor: '#E6E8E5', borderRadius: 9, borderWidth: 1, color: COLORS.ink, marginTop: 10, paddingHorizontal: 11, paddingVertical: 9 },
+  thumbnail: { backgroundColor: COLORS.canvas, borderRadius: 10, height: 180, marginBottom: 12, width: "100%" }, video: { alignItems: "center", backgroundColor: COLORS.canvas, borderRadius: 10, height: 125, justifyContent: "center", marginBottom: 12 }, videoIcon: { color: COLORS.terracotta, fontSize: 36 }, preview: { alignItems: "center", backgroundColor: "#000000EE", flex: 1, justifyContent: "center", padding: 20 }, previewImage: { height: "92%", width: "100%" }, itemTitle: { color: COLORS.ink, fontSize: 15, fontWeight: '800' }, input: { backgroundColor: '#FFF', borderColor: '#E6E8E5', borderRadius: 9, borderWidth: 1, color: COLORS.ink, marginTop: 10, paddingHorizontal: 11, paddingVertical: 9 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 13, marginTop: 12 }, link: { color: COLORS.terracotta, fontSize: 12, fontWeight: '700' }, remove: { color: COLORS.danger, fontSize: 12, fontWeight: '700' },
   label: { color: COLORS.secondary, fontSize: 12, fontWeight: '700', marginTop: 14 }, dayOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 7 }, dayChip: { backgroundColor: '#FFF', borderColor: '#E6E8E5', borderRadius: 8, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7 }, dayChipSelected: { backgroundColor: COLORS.softTerracotta, borderColor: COLORS.terracotta }, dayText: { color: COLORS.ink, fontSize: 11, fontWeight: '700' }, coordinateRow: { flexDirection: 'row', gap: 9 }, coordinateInput: { flex: 1 },
 });
+
+

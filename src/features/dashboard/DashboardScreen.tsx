@@ -23,7 +23,7 @@ export function DashboardScreen({ repository, onBack, onOpenJourney }: Props) {
   }, [repository, retry]);
 
   return <ScrollView contentContainerStyle={styles.screen}>
-    <Pressable accessibilityRole="button" onPress={onBack}><Text style={styles.back}>‹  Journeys</Text></Pressable>
+    
     <Text style={styles.eyebrow}>YOUR TRAVEL JOURNAL</Text><Text style={styles.title}>Dashboard</Text><Text style={styles.subtitle}>A local overview of your journeys</Text>
     {loading ? <View style={styles.state}><ActivityIndicator color={COLORS.terracotta} /><Text style={styles.body}>Preparing your dashboard…</Text></View> : error ? <View style={styles.state}><Text style={styles.cardTitle}>Dashboard could not be loaded</Text><Text style={styles.body}>Your saved records are unchanged.</Text><Pressable onPress={() => setRetry((value) => value + 1)} style={styles.retry}><Text style={styles.link}>Try again</Text></Pressable></View> : snapshot ? <>
       <View style={styles.metrics}>
@@ -46,7 +46,7 @@ export function DashboardScreen({ repository, onBack, onOpenJourney }: Props) {
 }
 
 function Metric({ label, value }: { label: string; value: string }) { return <View style={styles.metric}><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View>; }
-function JourneyRow({ journey, onPress }: { journey: JourneySummary; onPress: () => void }) { return <Pressable accessibilityRole="button" onPress={onPress} style={styles.journeyRow}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{journey.title}</Text><Text style={styles.body}>{MODE_LABELS[journey.mode]} · {capitalize(journey.lifecycle)}</Text></View><Text style={styles.date}>{journey.plannedStartDate ?? '›'}</Text></Pressable>; }
+function JourneyRow({ journey, onPress }: { journey: JourneySummary; onPress: () => void }) { return <Pressable accessibilityRole="button" onPress={onPress} style={styles.journeyRow}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{journey.title}</Text><Text style={styles.body}>{MODE_LABELS[journey.mode]} · {capitalize(journey.lifecycle)}</Text></View><Text style={styles.date}>{journey.plannedStartDate ? `${journey.plannedStartDate}${journey.plannedStartTime ? ` · ${journey.plannedStartTime}` : ''}` : '›'}</Text></Pressable>; }
 function capitalize(value: string): string { return value.charAt(0).toUpperCase() + value.slice(1); }
 function formatDuration(seconds: number): string { const hours = Math.floor(seconds / 3600); const minutes = Math.floor((seconds % 3600) / 60); return hours ? `${hours} hr ${minutes} min` : `${minutes} min`; }
 

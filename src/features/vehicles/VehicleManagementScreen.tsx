@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { JourneyRepository } from '../../application/journeys';
 import { addVehicleFuel, addVehicleMaintenance, addVehicleOdometer, archiveVehicle, createVehicle, linkJourneyVehicle, updateVehicle } from '../../application/vehicles';
 import { calculateFuelEfficiency, VEHICLE_MODES, type FuelRecord, type MaintenanceRecord, type OdometerRecord, type Vehicle, type VehicleMode } from '../../domain/vehicle';
 import { formatMinorAmount } from '../../domain/money';
-import { localCalendarDate } from '../../domain/dates';
+import { localCalendarDate, localClockTime } from '../../domain/dates';
 import type { VehicleRepository } from '../../infrastructure/sqlite/SQLiteVehicleRepository';
 import { COLORS } from '../journeys/journeyStyles';
+import { CalendarDateField } from '../shared/CalendarDateField';
 
 interface Props { repository: VehicleRepository; journeys: JourneyRepository; onBack: () => void }
 type VehicleForm = { name: string; mode: VehicleMode | ''; make: string; model: string; identifier: string };
@@ -64,10 +65,10 @@ export function VehicleManagementScreen({ repository, journeys, onBack }: Props)
     if (!selected) return;
     setSaving(true); setError('');
     const result = kind === 'odometer'
-      ? await addVehicleOdometer(repository, selected.id, { recordedOn: values.date, kilometers: values.km })
+      ? await addVehicleOdometer(repository, selected.id, { recordedOn: values.date, recordedTime: values.time, kilometers: values.km })
       : kind === 'fuel'
-        ? await addVehicleFuel(repository, selected.id, { recordedOn: values.date, odometerKm: values.km, liters: values.liters, amount: values.amount, currencyCode: values.currency })
-        : await addVehicleMaintenance(repository, selected.id, { servicedOn: values.date, description: values.description, odometerKm: values.km, amount: values.amount, currencyCode: values.amount.trim() ? values.currency : '' });
+        ? await addVehicleFuel(repository, selected.id, { recordedOn: values.date, recordedTime: values.time, odometerKm: values.km, liters: values.liters, amount: values.amount, currencyCode: values.currency })
+        : await addVehicleMaintenance(repository, selected.id, { servicedOn: values.date, servicedTime: values.time, description: values.description, odometerKm: values.km, amount: values.amount, currencyCode: values.amount.trim() ? values.currency : '' });
     setSaving(false);
     if (!result.ok) { setError(result.message ?? 'Check the entered details and try again.'); return; }
     setEventKind(null); await load();
@@ -90,7 +91,7 @@ export function VehicleManagementScreen({ repository, journeys, onBack }: Props)
   return (
     <View style={styles.root}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={selected ? () => { setSelected(null); setError(''); } : onBack}><Text style={styles.back}>‹  {selected ? 'Vehicles' : 'Journeys'}</Text></Pressable>
+        {selected ? <Pressable accessibilityRole="button" onPress={() => { setSelected(null); setError(''); }}><Text style={styles.back}>‹  Vehicles</Text></Pressable> : null}
         {selected ? (
           <>
             <Text style={styles.eyebrow}>VEHICLE HISTORY</Text><Text style={styles.title}>{selected.name}</Text>
@@ -103,11 +104,11 @@ export function VehicleManagementScreen({ repository, journeys, onBack }: Props)
               <Action label="＋ Service" onPress={() => openEvent('maintenance')} />
             </View> : null}
             <Text style={styles.section}>Odometer</Text>
-            {odometer.length ? odometer.map((entry) => <History key={entry.id} title={`${entry.kilometers} km`} detail={entry.recordedOn} />) : <Text style={styles.body}>No odometer readings</Text>}
+            {odometer.length ? odometer.map((entry) => <History key={entry.id} title={`${entry.kilometers} km`} detail={`${entry.recordedOn}${entry.recordedTime ? ` · ${entry.recordedTime}` : ""}`} />) : <Text style={styles.body}>No odometer readings</Text>}
             <Text style={styles.section}>Fuel</Text>
-            {fuel.length ? fuel.map((entry) => <History key={entry.id} title={`${entry.liters} L · ${entry.odometerKm} km`} detail={`${entry.recordedOn} · ${minorToMajor(entry.amountMinor, entry.currencyCode)} ${entry.currencyCode}`} />) : <Text style={styles.body}>No fuel entries</Text>}
+            {fuel.length ? fuel.map((entry) => <History key={entry.id} title={`${entry.liters} L · ${entry.odometerKm} km`} detail={`${entry.recordedOn}${entry.recordedTime ? ` · ${entry.recordedTime}` : ""} · ${minorToMajor(entry.amountMinor, entry.currencyCode)} ${entry.currencyCode}`} />) : <Text style={styles.body}>No fuel entries</Text>}
             <Text style={styles.section}>Maintenance</Text>
-            {maintenance.length ? maintenance.map((entry) => <History key={entry.id} title={entry.description} detail={`${entry.servicedOn}${entry.odometerKm !== undefined ? ` · ${entry.odometerKm} km` : ''}${entry.amountMinor !== undefined ? ` · ${minorToMajor(entry.amountMinor, entry.currencyCode ?? 'INR')} ${entry.currencyCode}` : ''}`} />) : <Text style={styles.body}>No service records</Text>}
+            {maintenance.length ? maintenance.map((entry) => <History key={entry.id} title={entry.description} detail={`${entry.servicedOn}${entry.servicedTime ? ` · ${entry.servicedTime}` : ""}${entry.odometerKm !== undefined ? ` · ${entry.odometerKm} km` : ''}${entry.amountMinor !== undefined ? ` · ${minorToMajor(entry.amountMinor, entry.currencyCode ?? 'INR')} ${entry.currencyCode}` : ''}`} />) : <Text style={styles.body}>No service records</Text>}
           </>
         ) : (
           <>
@@ -146,9 +147,9 @@ function VehicleFields({ initial, editing, error, busy, onSave, onSubmit, onCanc
 }
 
 function EventFields({ kind, error, busy, onCancel, onSubmit }: { kind: EventKind; error: string; busy: boolean; onCancel: () => void; onSubmit: (values: Record<string, string>) => void }) {
-  const [date, setDate] = useState(localCalendarDate()); const [km, setKm] = useState(''); const [liters, setLiters] = useState(''); const [amount, setAmount] = useState(''); const [currency, setCurrency] = useState('INR'); const [description, setDescription] = useState('');
+  const [date, setDate] = useState(localCalendarDate()); const [time, setTime] = useState(localClockTime()); const [km, setKm] = useState(''); const [liters, setLiters] = useState(''); const [amount, setAmount] = useState(''); const [currency, setCurrency] = useState('INR'); const [description, setDescription] = useState('');
   const names = { odometer: 'Add odometer', fuel: 'Add fuel entry', maintenance: 'Add maintenance' };
-  return <><Text style={styles.formTitle}>{names[kind]}</Text><LabelField label="Date (YYYY-MM-DD)" value={date} onChangeText={setDate} /><LabelField label={kind === 'maintenance' ? 'Odometer (optional)' : 'Odometer (km)'} value={km} onChangeText={setKm} keyboardType="decimal-pad" />{kind === 'fuel' ? <><LabelField label="Fuel volume (liters)" value={liters} onChangeText={setLiters} keyboardType="decimal-pad" /><LabelField label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /><LabelField label="Currency code" value={currency} onChangeText={setCurrency} /></> : null}{kind === 'maintenance' ? <><LabelField label="Service description" value={description} onChangeText={setDescription} /><LabelField label="Cost (optional)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /><LabelField label="Currency code (with cost)" value={currency} onChangeText={setCurrency} /></> : null}{error ? <Text style={styles.error}>{error}</Text> : null}<FormButtons busy={busy} onCancel={onCancel} onSubmit={() => onSubmit({ date, km, liters, amount, currency, description })} /></>;
+  return <><Text style={styles.formTitle}>{names[kind]}</Text><View style={styles.field}><Text style={styles.label}>Date and time</Text><CalendarDateField label="vehicle record date" value={date} onChange={setDate} timeValue={time} onTimeChange={setTime} /></View><LabelField label={kind === 'maintenance' ? 'Odometer (optional)' : 'Odometer (km)'} value={km} onChangeText={setKm} keyboardType="decimal-pad" />{kind === 'fuel' ? <><LabelField label="Fuel volume (liters)" value={liters} onChangeText={setLiters} keyboardType="decimal-pad" /><LabelField label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /><LabelField label="Currency code" value={currency} onChangeText={setCurrency} /></> : null}{kind === 'maintenance' ? <><LabelField label="Service description" value={description} onChangeText={setDescription} /><LabelField label="Cost (optional)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /><LabelField label="Currency code (with cost)" value={currency} onChangeText={setCurrency} /></> : null}{error ? <Text style={styles.error}>{error}</Text> : null}<FormButtons busy={busy} onCancel={onCancel} onSubmit={() => onSubmit({ date, time, km, liters, amount, currency, description })} /></>;
 }
 
 function LabelField(props: { label: string; value: string; onChangeText: (value: string) => void; keyboardType?: 'default' | 'decimal-pad' }) { return <View style={styles.field}><Text style={styles.label}>{props.label}</Text><TextInput accessibilityLabel={props.label} keyboardType={props.keyboardType} onChangeText={props.onChangeText} style={styles.input} value={props.value} /></View>; }
@@ -160,3 +161,5 @@ function minorToMajor(value: number, currencyCode: string): string { return form
 const styles = StyleSheet.create({
   root: { backgroundColor: COLORS.canvas, flex: 1 }, content: { padding: 22, paddingBottom: 40 }, back: { color: COLORS.terracotta, fontSize: 14, fontWeight: '700', marginBottom: 22 }, eyebrow: { color: COLORS.terracotta, fontSize: 10, fontWeight: '800', letterSpacing: 1.4 }, title: { color: COLORS.ink, fontSize: 31, fontWeight: '800', marginTop: 5 }, subtitle: { color: COLORS.secondary, fontSize: 13, lineHeight: 20, marginTop: 6, marginBottom: 20 }, headingRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, add: { backgroundColor: COLORS.terracotta, borderRadius: 11, paddingHorizontal: 14, paddingVertical: 10 }, addText: { color: COLORS.white, fontSize: 13, fontWeight: '800' }, card: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 15, borderWidth: 1, marginBottom: 11, padding: 15 }, vehicleName: { color: COLORS.ink, fontSize: 15, fontWeight: '800' }, body: { color: COLORS.secondary, fontSize: 12, lineHeight: 18, marginTop: 5 }, cardActions: { borderTopColor: COLORS.line, borderTopWidth: 1, flexDirection: 'row', gap: 20, marginTop: 12, paddingTop: 10 }, link: { color: COLORS.terracotta, fontSize: 12, fontWeight: '800' }, empty: { alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 14, padding: 22 }, section: { color: COLORS.ink, fontSize: 17, fontWeight: '800', marginTop: 23, marginBottom: 10 }, journeyRow: { backgroundColor: COLORS.white, borderRadius: 12, marginBottom: 8, padding: 12 }, journeyName: { color: COLORS.ink, fontSize: 13, fontWeight: '700', marginBottom: 8 }, actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, chip: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 9, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7 }, chipSelected: { backgroundColor: COLORS.softTerracotta, borderColor: COLORS.terracotta }, chipText: { color: COLORS.ink, fontSize: 11, fontWeight: '700' }, stat: { backgroundColor: COLORS.softGreen, borderRadius: 14, padding: 15 }, distanceStat: { marginTop: 9 }, statLabel: { color: COLORS.green, fontSize: 11, fontWeight: '700' }, statValue: { color: COLORS.ink, fontSize: 21, fontWeight: '800', marginTop: 4 }, action: { backgroundColor: COLORS.softTerracotta, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 11 }, actionText: { color: COLORS.terracotta, fontSize: 11, fontWeight: '800' }, history: { backgroundColor: COLORS.white, borderBottomColor: COLORS.line, borderBottomWidth: 1, padding: 12 }, secondaryButton: { alignItems: 'center', borderColor: COLORS.line, borderRadius: 12, borderWidth: 1, marginTop: 18, padding: 13 }, error: { backgroundColor: COLORS.softDanger, borderRadius: 10, color: COLORS.danger, fontSize: 12, lineHeight: 18, marginVertical: 10, padding: 11 }, modal: { flex: 1, justifyContent: 'flex-end' }, backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#00000066' }, sheet: { backgroundColor: COLORS.canvas, borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: '90%', padding: 22, paddingBottom: 30 }, formTitle: { color: COLORS.ink, fontSize: 20, fontWeight: '800', marginBottom: 17 }, field: { marginBottom: 12 }, label: { color: COLORS.secondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }, input: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 10, borderWidth: 1, color: COLORS.ink, minHeight: 45, paddingHorizontal: 12 }, cancel: { alignItems: 'center', borderColor: COLORS.line, borderRadius: 10, borderWidth: 1, flex: 1, padding: 13 }, cancelText: { color: COLORS.secondary, fontWeight: '700' }, submit: { alignItems: 'center', backgroundColor: COLORS.terracotta, borderRadius: 10, flex: 1, justifyContent: 'center', padding: 13 }, submitText: { color: COLORS.white, fontWeight: '800' },
 });
+
+

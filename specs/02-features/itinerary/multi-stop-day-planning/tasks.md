@@ -1,0 +1,20 @@
+# Manual multi-stop day planning — implementation tasks
+
+**Status:** Implementation underway; device verification pending.
+
+- [x] MSD-T01 Finalize manual-only scope and acceptance criteria; park Google integration.
+- [x] MSD-T02 Add SQLite migration for ordered day places without rewriting existing rows.
+- [x] MSD-T03 Add domain validation and transactional day/place persistence.
+- [x] MSD-T04 Implement the full-screen form with place add/remove/reorder and manual distance.
+- [x] MSD-T05 Display saved places in route order and retain legacy endpoint fallback.
+- [x] MSD-T06 Add persistent pending/ongoing/completed state and actual arrival/completion timestamps for each place.
+- [x] MSD-T07 Replace arrow-separated place summary with a progress timeline and place-adjacent remove icon.
+- [x] MSD-T08 Manage existing expense records inside stop details, retain day totals, and add optional stop associations.
+- [x] MSD-T09 Capture completion GPS coordinates when permission/fix is available; preserve timestamp-only completion when unavailable.
+- [x] MSD-T10 Add detours during transit as ongoing entries inserted before Up Next.
+- [x] MSD-T11 Add migration 15 for GPS/detour metadata and migration 16 for notes and stop-linked expenses/media.
+- [x] MSD-T12 Integrate stop details for notes, costs, receipts, and selected photos within Itinerary.
+- [x] MSD-T13 Add queued detours, Android Back unsaved-change prompt, place deletion, accordion days, media previews, read-only journey aggregates, and completed-progress summary.
+- [x] MSD-T14 Add calendar/time picker defaults and persisted local time for journey starts, itinerary days, costs, journal entries, and vehicle records (migrations 17-18).
+- [x] MSD-T15 Run `npm.cmd exec -- tsc --noEmit`; compilation passes. Tests and Android build not run.
+- [ ] MSD-T16 Verify acceptance criteria manually on Android phone; report results and update task status.

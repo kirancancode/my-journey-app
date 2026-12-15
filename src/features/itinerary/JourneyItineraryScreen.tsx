@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
+import * as Location from 'expo-location';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Modal,
   Pressable,
   ScrollView,
@@ -11,18 +13,27 @@ import {
   View,
 } from 'react-native';
 import type { JourneySummary } from '../../domain/journey';
-import { localCalendarDate } from '../../domain/dates';
-import { ITINERARY_ITEM_KINDS, type ItineraryItem, type ItineraryItemKind, type JourneyDay } from '../../domain/itinerary';
+import { localCalendarDate, localClockTime } from '../../domain/dates';
+import { ITINERARY_ITEM_KINDS, type ItineraryItem, type ItineraryItemKind, type JourneyDay, type JourneyDayStop } from '../../domain/itinerary';
 import { deleteItineraryItem, deleteJourneyDay, saveItineraryItem, saveJourneyDay } from '../../application/itinerary';
 import type { ItineraryRepository } from '../../infrastructure/sqlite/SQLiteItineraryRepository';
 import type { TrackingRepository } from '../../infrastructure/sqlite/SQLiteTrackingRepository';
 import { calculateTrackDistance } from '../../domain/tracking';
+import type { Expense } from '../../domain/expense';
+import { formatMinorAmount } from '../../domain/money';
+import { createLocalId } from '../../domain/ids';
+import type { ExpenseRepository } from '../../infrastructure/sqlite/SQLiteExpenseRepository';
+import type { MediaRepository } from '../../infrastructure/sqlite/SQLiteMediaRepository';
+import { JourneyStopDetailScreen } from './JourneyStopDetailScreen';
 import { COLORS } from '../journeys/journeyStyles';
+import { CalendarDateField } from '../shared/CalendarDateField';
 
 interface Props {
   journey: JourneySummary;
   repository: ItineraryRepository;
   trackingRepository: TrackingRepository;
+  expenseRepository: ExpenseRepository;
+  mediaRepository: MediaRepository;
   onBack: () => void;
 }
 
@@ -30,10 +41,15 @@ const KIND_LABELS: Record<ItineraryItemKind, string> = {
   stop: 'Stop', activity: 'Activity', accommodation: 'Accommodation', sightseeing: 'Sightseeing',
 };
 
-export function JourneyItineraryScreen({ journey, repository, trackingRepository, onBack }: Props) {
+export function JourneyItineraryScreen({ journey, repository, trackingRepository, expenseRepository, mediaRepository, onBack }: Props) {
   const [days, setDays] = useState<JourneyDay[]>([]);
   const [itemsByDay, setItemsByDay] = useState<Record<string, ItineraryItem[]>>({});
+  const [stopsByDay, setStopsByDay] = useState<Record<string, JourneyDayStop[]>>({});
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [trackedKilometersByDay, setTrackedKilometersByDay] = useState<Record<string, number>>({});
+  const [expandedDayId, setExpandedDayId] = useState<string | null>(null);
+  const [completedProgressByDay, setCompletedProgressByDay] = useState<Record<string, { kilometers?: number; seconds?: number }>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -46,25 +62,52 @@ export function JourneyItineraryScreen({ journey, repository, trackingRepository
     setLoading(true);
     setLoadError(false);
     try {
-      const [loadedDays, sessions] = await Promise.all([repository.listDays(journey.id), trackingRepository.listSessions(journey.id)]);
+      const [loadedDays, sessions, loadedExpenses] = await Promise.all([repository.listDays(journey.id), trackingRepository.listSessions(journey.id), expenseRepository.listExpenses(journey.id)]);
       const loadedEntries = await Promise.all(loadedDays.map(async (day) => [day.id, await repository.listItems(day.id)] as const));
+      const loadedStops = await Promise.all(loadedDays.map(async (day) => [day.id, await repository.listStops(day.id)] as const));
       const tracked: Record<string, number> = {};
+      const completedProgress: Record<string, { kilometers?: number; seconds?: number }> = {};
       for (const session of sessions) {
         if (session.journeyDayId && session.points.length >= 2) tracked[session.journeyDayId] = (tracked[session.journeyDayId] ?? 0) + calculateTrackDistance(session.points) / 1000;
       }
+      for (const [dayId, stops] of loadedStops) {
+        const completed = stops.filter((stop) => stop.status === 'completed' && stop.departedAt);
+        const lastDeparture = completed.map((stop) => stop.departedAt!).sort().at(-1);
+        const firstArrival = completed.map((stop) => stop.arrivedAt).filter((value): value is string => Boolean(value)).sort()[0];
+        if (!lastDeparture) continue;
+        const day = loadedDays.find((candidate) => candidate.id === dayId);
+        const dayStart = day ? `${day.travelDate}T00:00:00` : '';
+        const progressStart = firstArrival && firstArrival > dayStart ? firstArrival : dayStart;
+        const completedSessions = sessions.filter((session) => !session.journeyDayId || session.journeyDayId === dayId).map((session) => session.points.filter((point) => point.recordedAt >= progressStart && point.recordedAt <= lastDeparture));
+        const pointCount = completedSessions.reduce((count, points) => count + points.length, 0);
+        const kilometers = completedSessions.reduce((total, points) => total + calculateTrackDistance(points), 0) / 1000;
+        completedProgress[dayId] = { ...(pointCount > 1 ? { kilometers } : {}), ...(firstArrival ? { seconds: Math.max(0, (Date.parse(lastDeparture) - Date.parse(firstArrival)) / 1000) } : {}) };
+      }
       setDays(loadedDays);
       setItemsByDay(Object.fromEntries(loadedEntries));
+      setStopsByDay(Object.fromEntries(loadedStops));
+      setExpenses(loadedExpenses);
       setTrackedKilometersByDay(tracked);
+      setCompletedProgressByDay(completedProgress);
+      setExpandedDayId((current) => current && loadedDays.some((day) => day.id === current) ? current : loadedDays[0]?.id ?? null);
     } catch {
       setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [journey.id, repository, trackingRepository]);
+  }, [expenseRepository, journey.id, repository, trackingRepository]);
 
   useEffect(() => { void load(); }, [load, retry]);
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selectedStopId) return false;
+      onBack();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [onBack, selectedStopId]);
 
-  const saveDay = async (input: { dayNumber: string; travelDate: string; startDestination: string; endDestination: string; plannedKilometers: string; actualKilometers: string }) => {
+  const saveDay = async (input: { dayNumber: string; travelDate: string; travelTime: string; plannedKilometers: string; actualKilometers: string; stops: { placeName: string }[] }) => {
     setFormError('');
     const result = await saveJourneyDay(repository, journey.id, journey.lifecycle, input, form?.day);
     if (result.ok) { setForm(null); setFormError(''); setNotice(''); void load(); return; }
@@ -88,10 +131,71 @@ export function JourneyItineraryScreen({ journey, repository, trackingRepository
     { text: 'Delete item', style: 'destructive', onPress: () => { void deleteItineraryItem(repository, journey.lifecycle, dayId, item.id).then((result) => { if (result.ok) void load(); else setNotice('The item could not be deleted. Please try again.'); }); } },
   ]);
 
+  const updateStopProgress = async (dayId: string, stop: JourneyDayStop, next: JourneyDayStop['status']) => {
+    try {
+      const timestamp = new Date().toISOString();
+      let coordinates: { latitude: number; longitude: number } | undefined;
+      if (next === 'ongoing' || next === 'completed') {
+        try {
+          let permission = await Location.getForegroundPermissionsAsync();
+          if (permission.status !== 'granted') permission = await Location.requestForegroundPermissionsAsync();
+          if (permission.status === 'granted') {
+            const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            coordinates = { latitude: location.coords.latitude, longitude: location.coords.longitude };
+          }
+        } catch { /* Completion still saves if a location fix is unavailable. */ }
+      }
+      const saved = await repository.updateStopProgress(dayId, stop.id, next, timestamp, coordinates);
+      if (saved && !coordinates && (next === 'ongoing' || next === 'completed')) setNotice(`Place marked ${next}. Time saved; GPS coordinates were unavailable.`);
+      if (saved) await load(); else setNotice('This place could not be updated. Please reload and try again.');
+    } catch { setNotice('This place could not be updated. Please try again.'); }
+  };
+
+  const addDetour = async (dayId: string) => {
+    const timestamp = new Date().toISOString();
+    try {
+      let coordinates: { latitude: number; longitude: number } | undefined;
+      try {
+        let permission = await Location.getForegroundPermissionsAsync();
+        if (permission.status !== 'granted') permission = await Location.requestForegroundPermissionsAsync();
+        if (permission.status === 'granted') {
+          const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          coordinates = { latitude: current.coords.latitude, longitude: current.coords.longitude };
+        }
+      } catch { /* Keep the detour even when location is unavailable. */ }
+      const detour: JourneyDayStop = { id: createLocalId('dst'), journeyDayId: dayId, position: 0, placeName: 'Detour', status: 'ongoing', isDetour: true, arrivedAt: timestamp, ...(coordinates ? { arrivedLatitude: coordinates.latitude, arrivedLongitude: coordinates.longitude } : {}), createdAt: timestamp, updatedAt: timestamp };
+      await repository.addDetour(dayId, detour);
+      setNotice(coordinates ? 'Detour recorded at your current location.' : 'Detour recorded. GPS location was unavailable.');
+      await load(); setSelectedStopId(detour.id);
+    } catch { setNotice('Detour could not be recorded. Complete the current place first, then retry.'); }
+  };
+
+  const addNextStop = async (dayId: string, current: JourneyDayStop) => {
+    const timestamp = new Date().toISOString();
+    const next: JourneyDayStop = { id: createLocalId('dst'), journeyDayId: dayId, position: 0, placeName: 'Detour', status: 'pending', isDetour: true, createdAt: timestamp, updatedAt: timestamp };
+    try { await repository.addNextStop(dayId, current.id, next); await load(); setNotice('Detour added before the next planned place.'); }
+    catch { setNotice('A next stop could not be added. Try again.'); }
+  };
+
+  const deleteStop = async (dayId: string, stopId: string) => {
+    try { if (!await repository.deleteStop(dayId, stopId)) throw new Error('Not found'); setSelectedStopId(null); setNotice('Place deleted. Day costs and media remain saved.'); await load(); }
+    catch { setNotice('Place could not be deleted. Please try again.'); }
+  };
+
+  const selectedStop = selectedStopId ? Object.values(stopsByDay).flat().find((stop) => stop.id === selectedStopId) : undefined;
+  const selectedStopDay = selectedStop ? days.find((day) => day.id === selectedStop.journeyDayId) : undefined;
+
+  if (selectedStop && selectedStopDay) {
+    const dayStops = stopsByDay[selectedStopDay.id] ?? [];
+    const canArrive = selectedStop.status === 'pending' && !dayStops.some((stop) => stop.status === 'ongoing') && dayStops.find((stop) => stop.status === 'pending')?.id === selectedStop.id;
+    return <JourneyStopDetailScreen journey={journey} day={selectedStopDay} stop={selectedStop} canArrive={canArrive} itinerary={repository} expenses={expenseRepository} media={mediaRepository} onProgress={(status) => updateStopProgress(selectedStopDay.id, selectedStop, status)} onBack={() => setSelectedStopId(null)} onDelete={() => deleteStop(selectedStopDay.id, selectedStop.id)} onChanged={load} />;
+  }
+
   return (
     <View style={styles.root}>
+      {form?.kind === 'day' ? <View style={styles.fullscreen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"><Text style={styles.eyebrow}>DAY PLAN</Text><Text style={styles.title}>{form.day ? 'Edit travel day' : 'Add travel day'}</Text><Text style={styles.subtitle}>Enter places and planned distance manually.</Text>{formError ? <Text accessibilityRole="alert" style={styles.formError}>{formError}</Text> : null}<DayFields key={form.day?.id ?? 'new-day'} initial={form.day} initialStops={stopsByDay[form.day?.id ?? ''] ?? []} onSave={(v) => void saveDay(v)} onCancel={() => { setForm(null); setFormError(''); }} /></ScrollView></View> : null}
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}><Text style={styles.back}>‹  Journeys</Text></Pressable>
+        
         <Text style={styles.eyebrow}>DAY BY DAY</Text>
         <Text style={styles.title}>{journey.title}</Text>
         <Text style={styles.subtitle}>{readOnly ? 'Archived · view only' : 'Your days, stops, and plans'}</Text>
@@ -100,14 +204,26 @@ export function JourneyItineraryScreen({ journey, repository, trackingRepository
           <View style={styles.state}><Text style={styles.body}>The itinerary could not be loaded.</Text><Pressable onPress={() => setRetry((value) => value + 1)}><Text style={styles.action}>Try again</Text></Pressable></View>
         ) : days.length === 0 ? (
           <View style={styles.empty}><Text style={styles.sectionTitle}>No travel days yet</Text><Text style={styles.body}>Add a day to start building this itinerary.</Text></View>
-        ) : days.map((day) => (
+        ) : days.map((day) => { const dayStops = stopsByDay[day.id] ?? []; const ongoing = dayStops.some((stop) => stop.status === 'ongoing'); const nextPending = dayStops.find((stop) => stop.status === 'pending'); const detourCount = dayStops.filter((stop) => stop.isDetour).length; return (
           <View key={day.id} style={styles.dayCard}>
             <View style={styles.dayHead}>
-              <View style={{ flex: 1 }}><Text style={styles.dayTitle}>Day {day.dayNumber} · {day.travelDate}</Text><Text style={styles.body}>{[day.startDestination, day.endDestination].filter(Boolean).join(' → ') || 'Destinations not set'}</Text></View>
+              <View style={{ flex: 1 }}><Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedDayId === day.id }} onPress={() => setExpandedDayId((current) => current === day.id ? null : day.id)}><Text style={styles.dayTitle}>Day {day.dayNumber} · {day.travelDate}{day.travelTime ? ` · ${day.travelTime}` : ''}</Text></Pressable><Text style={styles.body}>{dayStops.length ? `${detourCount} detour${detourCount === 1 ? '' : 's'} · tap a place for details` : [day.startDestination, day.endDestination].filter(Boolean).join(' · ') || 'Destinations not set'}</Text></View>
               {!readOnly ? <View style={styles.inline}><Pressable accessibilityRole="button" onPress={() => setForm({ kind: 'day', day })}><Text style={styles.smallAction}>Edit</Text></Pressable><Pressable accessibilityRole="button" onPress={() => removeDay(day)}><Text style={styles.delete}>Delete</Text></Pressable></View> : null}
             </View>
+            {expandedDayId === day.id ? <>
+            {dayStops.map((stop, index) => <View key={stop.id}>
+              {!readOnly && !ongoing && nextPending?.id === stop.id ? <Pressable accessibilityRole="button" onPress={() => void addDetour(day.id)} style={styles.detourAction}><Text style={styles.smallAction}>＋ Add detour before Up Next</Text></Pressable> : null}
+              {!readOnly && stop.status === 'ongoing' ? <Pressable accessibilityRole="button" onPress={() => void addNextStop(day.id, stop)} style={styles.detourAction}><Text style={styles.smallAction}>+ Add stop next</Text></Pressable> : null}
+              <Pressable accessibilityRole="button" accessibilityLabel={`Open ${stop.placeName} details`} onPress={() => setSelectedStopId(stop.id)} style={styles.timelineRow}>
+                <View style={styles.timelineRail}><View style={[styles.timelineDot, stop.status === 'completed' && styles.timelineDotDone, stop.status === 'ongoing' && styles.timelineDotOngoing]} />{index < dayStops.length - 1 ? <View style={styles.timelineLine} /> : null}</View>
+                <View style={styles.timelineContent}><View style={styles.timelineHead}><View style={{ flex: 1 }}><Text style={styles.itemTitle}>{stop.placeName}</Text>{stop.isDetour ? <Text style={styles.detourBadge}>DETOUR</Text> : null}<Text style={[styles.statusText, stop.status === 'completed' && styles.statusDone, stop.status === 'ongoing' && styles.statusOngoing]}>{stop.status === 'completed' ? 'COMPLETED' : stop.status === 'ongoing' ? 'ONGOING · YOU ARE HERE' : stop.id === nextPending?.id ? 'UP NEXT' : 'PENDING'}</Text></View><Text style={styles.detailsLink}>Details ›</Text></View>
+                  {stop.arrivedAt ? <Text style={styles.body}>Arrived {formatLocalDateTime(stop.arrivedAt)}</Text> : null}{stop.departedAt ? <Text style={styles.body}>Completed {formatLocalDateTime(stop.departedAt)}</Text> : null}
+                </View>
+              </Pressable>
+            </View>)}            {Object.entries(expenses.filter((expense) => expense.journeyDayId === day.id).reduce<Record<string, number>>((totals, expense) => { totals[expense.currencyCode] = (totals[expense.currencyCode] ?? 0) + expense.amountMinor; return totals; }, {})).map(([currencyCode, amount]) => <Text key={currencyCode} style={styles.costTotal}>Day costs {formatMinorAmount(amount, currencyCode)} {currencyCode}</Text>)}
             <Text style={styles.distance}>Planned {day.plannedKilometers ?? '—'} km   ·   Actual {day.actualKilometers ?? '—'} km</Text>
             {trackedKilometersByDay[day.id] !== undefined ? <Text style={styles.distance}>GPS recorded {trackedKilometersByDay[day.id]!.toFixed(1)} km</Text> : null}
+            {(itemsByDay[day.id] ?? []).length ? <Text style={styles.timelineSection}>Activities and plans</Text> : null}
             {(itemsByDay[day.id] ?? []).map((item) => (
               <View key={item.id} style={styles.itemRow}>
                 <View style={styles.itemDot} /><View style={{ flex: 1 }}>
@@ -119,15 +235,17 @@ export function JourneyItineraryScreen({ journey, repository, trackingRepository
                 {!readOnly ? <View style={styles.inline}><Pressable accessibilityRole="button" onPress={() => setForm({ kind: 'item', item, dayId: day.id })}><Text style={styles.smallAction}>Edit</Text></Pressable><Pressable accessibilityRole="button" onPress={() => removeItem(day.id, item)}><Text style={styles.delete}>Delete</Text></Pressable></View> : null}
               </View>
             ))}
-            {!readOnly ? <Pressable accessibilityRole="button" onPress={() => setForm({ kind: 'item', dayId: day.id })} style={styles.addItem}><Text style={styles.smallAction}>＋ Add stop or activity</Text></Pressable> : null}
+            {!readOnly ? <Pressable accessibilityRole="button" onPress={() => setForm({ kind: 'item', dayId: day.id })} style={styles.addItem}><Text style={styles.smallAction}>＋ Add activity or stop</Text></Pressable> : null}
+            {completedProgressByDay[day.id] ? <Text style={styles.distance}>Completed so far · {completedProgressByDay[day.id]?.kilometers !== undefined ? `${completedProgressByDay[day.id]?.kilometers?.toFixed(1)} km` : 'GPS distance unavailable'} · {completedProgressByDay[day.id]?.seconds !== undefined ? formatElapsed(completedProgressByDay[day.id]!.seconds!) : 'time unavailable'}</Text> : null}
+            </> : <Text style={styles.body}>Tap to view this day&apos;s timeline.</Text>}
           </View>
-        ))}
+        ); })}
         {!readOnly ? <Pressable accessibilityRole="button" onPress={() => setForm({ kind: 'day' })} style={styles.addDay}><Text style={styles.addDayText}>＋  Add travel day</Text></Pressable> : null}
       </ScrollView>
-      <Modal animationType="slide" onRequestClose={() => setForm(null)} transparent visible={form !== null}>
+      <Modal animationType="slide" onRequestClose={() => setForm(null)} transparent visible={form?.kind === 'item'}>
         <View style={styles.modalRoot}><Pressable accessibilityLabel="Close form" onPress={() => setForm(null)} style={styles.backdrop} /><View style={styles.sheet}>
           <ScrollView keyboardShouldPersistTaps="handled"><Text style={styles.formTitle}>{form?.kind === 'day' ? form.day ? 'Edit travel day' : 'Add travel day' : form?.item ? 'Edit itinerary item' : 'Add itinerary item'}</Text>{formError ? <Text accessibilityRole="alert" style={styles.formError}>{formError}</Text> : null}
-            {form?.kind === 'day' ? <DayFields key={form.day?.id ?? 'new-day'} initial={form.day} onSave={(v) => void saveDay(v)} onCancel={() => setForm(null)} /> : form?.kind === 'item' && form.dayId ? <ItemFields key={form.item?.id ?? 'new-item'} initial={form.item} onSave={(v) => void saveItem(form.dayId!, v)} onCancel={() => setForm(null)} /> : null}
+            {form?.kind === 'item' && form.dayId ? <ItemFields key={form.item?.id ?? 'new-item'} initial={form.item} onSave={(v) => void saveItem(form.dayId!, v)} onCancel={() => setForm(null)} /> : null}
           </ScrollView>
         </View></View>
       </Modal>
@@ -135,14 +253,15 @@ export function JourneyItineraryScreen({ journey, repository, trackingRepository
   );
 }
 
-function DayFields({ initial, onSave, onCancel }: { initial?: JourneyDay; onSave: (value: { dayNumber: string; travelDate: string; startDestination: string; endDestination: string; plannedKilometers: string; actualKilometers: string }) => void; onCancel: () => void }) {
+function DayFields({ initial, initialStops, onSave, onCancel }: { initial?: JourneyDay; initialStops: JourneyDayStop[]; onSave: (value: { dayNumber: string; travelDate: string; travelTime: string; plannedKilometers: string; actualKilometers: string; stops: { id?: string; placeName: string; isDetour?: boolean }[] }) => void; onCancel: () => void }) {
   const [dayNumber, setDayNumber] = useState(String(initial?.dayNumber ?? '1'));
   const [travelDate, setTravelDate] = useState(initial?.travelDate ?? localCalendarDate());
-  const [startDestination, setStartDestination] = useState(initial?.startDestination ?? '');
-  const [endDestination, setEndDestination] = useState(initial?.endDestination ?? '');
+  const [travelTime, setTravelTime] = useState(initial?.travelTime ?? localClockTime());
+  const [stops, setStops] = useState<{ id?: string; placeName: string; isDetour?: boolean }[]>(initialStops.length ? initialStops.map((stop) => ({ id: stop.id, placeName: stop.placeName, isDetour: stop.isDetour })) : [...(initial?.startDestination ? [{ placeName: initial.startDestination }] : []), ...(initial?.endDestination && initial.endDestination !== initial.startDestination ? [{ placeName: initial.endDestination }] : [])]);
   const [plannedKilometers, setPlannedKilometers] = useState(initial?.plannedKilometers?.toString() ?? '');
   const [actualKilometers, setActualKilometers] = useState(initial?.actualKilometers?.toString() ?? '');
-  return <><Field label="Day number" value={dayNumber} onChangeText={setDayNumber} keyboardType="numeric" /><Field label="Date (YYYY-MM-DD)" value={travelDate} onChangeText={setTravelDate} /><Field label="Starting destination" value={startDestination} onChangeText={setStartDestination} /><Field label="Ending destination" value={endDestination} onChangeText={setEndDestination} /><Field label="Planned kilometers" value={plannedKilometers} onChangeText={setPlannedKilometers} keyboardType="decimal-pad" /><Field label="Actual kilometers" value={actualKilometers} onChangeText={setActualKilometers} keyboardType="decimal-pad" /><FormActions onCancel={onCancel} onSave={() => onSave({ dayNumber, travelDate, startDestination, endDestination, plannedKilometers, actualKilometers })} /></>;
+  const moveStop = (index: number, direction: number) => setStops((current) => { const next = [...current]; const target = index + direction; if (target < 0 || target >= next.length) return current; [next[index], next[target]] = [next[target]!, next[index]!]; return next; });
+  return <><Field label="Day number" value={dayNumber} onChangeText={setDayNumber} keyboardType="numeric" /><View style={styles.field}><Text style={styles.label}>Travel date and time</Text><CalendarDateField label="travel date and time" value={travelDate} onChange={setTravelDate} timeValue={travelTime} onTimeChange={setTravelTime} /></View><Text style={styles.label}>Places in order</Text>{stops.map((stop, index) => <View key={stop.id ?? `new-${index}`} style={styles.stopEdit}><View style={styles.stopFieldRow}><TextInput accessibilityLabel={`Place ${index + 1}`} placeholder={`Place ${index + 1}`} value={stop.placeName} onChangeText={(value) => setStops((current) => current.map((item, i) => i === index ? { ...item, placeName: value } : item))} style={[styles.input, styles.stopInput]} /><Pressable accessibilityRole="button" accessibilityLabel={`Remove place ${index + 1}`} onPress={() => setStops((current) => current.filter((_, i) => i !== index))} style={styles.removeStop}><Text style={styles.removeStopText}>×</Text></Pressable></View><View style={styles.inline}><Pressable accessibilityRole="button" accessibilityLabel={`Move place ${index + 1} up`} onPress={() => moveStop(index, -1)}><Text style={styles.smallAction}>↑</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Move place ${index + 1} down`} onPress={() => moveStop(index, 1)}><Text style={styles.smallAction}>↓</Text></Pressable></View></View>)}<Pressable accessibilityRole="button" onPress={() => setStops((current) => [...current, { placeName: '' }])} style={styles.addItem}><Text style={styles.smallAction}>＋ Add place</Text></Pressable><Field label="Planned distance (km)" value={plannedKilometers} onChangeText={setPlannedKilometers} keyboardType="decimal-pad" /><Field label="Actual kilometers" value={actualKilometers} onChangeText={setActualKilometers} keyboardType="decimal-pad" /><FormActions onCancel={onCancel} onSave={() => onSave({ dayNumber, travelDate, travelTime, plannedKilometers, actualKilometers, stops })} /></>;
 }
 
 function ItemFields({ initial, onSave, onCancel }: { initial?: ItineraryItem; onSave: (value: { kind: string; title: string; details: string; placeName: string; plannedStartTime: string; plannedEndTime: string }) => void; onCancel: () => void }) {
@@ -163,6 +282,18 @@ function FormActions({ onSave, onCancel }: { onSave: () => void; onCancel: () =>
   return <View style={styles.formActions}><Pressable accessibilityRole="button" onPress={onCancel} style={styles.cancelButton}><Text style={styles.cancelText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" onPress={onSave} style={styles.saveButton}><Text style={styles.saveText}>Save</Text></Pressable></View>;
 }
 
+function formatLocalDateTime(timestamp: string): string {
+  return new Date(timestamp).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function formatElapsed(seconds: number): string { const total = Math.floor(seconds / 60); const hours = Math.floor(total / 60); const minutes = total % 60; return hours ? `${hours}h ${minutes}m` : `${minutes}m`; }
+
 const styles = StyleSheet.create({
+  fullscreen: { ...StyleSheet.absoluteFill, backgroundColor: COLORS.canvas, zIndex: 2 },
+  stopEdit: { marginBottom: 10 }, stopFieldRow: { alignItems: 'center', flexDirection: 'row', gap: 8 }, stopInput: { flex: 1 }, removeStop: { alignItems: 'center', backgroundColor: COLORS.softDanger, borderRadius: 18, height: 36, justifyContent: 'center', width: 36 }, removeStopText: { color: COLORS.danger, fontSize: 23, fontWeight: '500', lineHeight: 27 },
+  timelineRow: { flexDirection: 'row', minHeight: 76 }, timelineRail: { alignItems: 'center', marginRight: 12, width: 18 }, timelineDot: { backgroundColor: COLORS.muted, borderColor: COLORS.white, borderRadius: 9, borderWidth: 3, height: 18, width: 18, zIndex: 1 }, timelineDotDone: { backgroundColor: '#39845A' }, timelineDotOngoing: { backgroundColor: COLORS.terracotta }, timelineLine: { backgroundColor: COLORS.line, flex: 1, marginTop: -1, width: 2 }, timelineContent: { borderBottomColor: COLORS.line, borderBottomWidth: 1, flex: 1, paddingBottom: 12 }, timelineHead: { alignItems: 'center', flexDirection: 'row', gap: 8 }, statusText: { color: COLORS.muted, fontSize: 9, fontWeight: '800', letterSpacing: 0.8, marginTop: 4 }, statusDone: { color: '#39845A' }, statusOngoing: { color: COLORS.terracotta }, detourBadge: { alignSelf: 'flex-start', backgroundColor: COLORS.softTerracotta, borderRadius: 5, color: COLORS.terracotta, fontSize: 8, fontWeight: '800', marginTop: 3, overflow: 'hidden', paddingHorizontal: 5, paddingVertical: 2 }, detourAction: { alignSelf: 'flex-start', backgroundColor: COLORS.softTerracotta, borderRadius: 9, marginLeft: 26, marginVertical: 8, paddingHorizontal: 12, paddingVertical: 9 }, detailsLink: { color: COLORS.terracotta, fontSize: 11, fontWeight: '800' }, timelineSection: { color: COLORS.secondary, fontSize: 12, fontWeight: '800', marginTop: 12 }, costTotal: { color: COLORS.ink, fontSize: 12, fontWeight: '700', marginTop: 6 },
   root: { backgroundColor: COLORS.canvas, flex: 1 }, content: { padding: 22, paddingBottom: 40 }, back: { color: COLORS.terracotta, fontSize: 14, fontWeight: '700', marginBottom: 24 }, eyebrow: { color: COLORS.terracotta, fontSize: 10, fontWeight: '800', letterSpacing: 1.5 }, title: { color: COLORS.ink, fontSize: 29, fontWeight: '800', marginTop: 6 }, subtitle: { color: COLORS.secondary, fontSize: 14, marginTop: 5, marginBottom: 22 }, notice: { backgroundColor: COLORS.softDanger, borderRadius: 10, color: COLORS.danger, marginBottom: 12, padding: 12 }, state: { alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 16, padding: 24 }, body: { color: COLORS.secondary, fontSize: 13, lineHeight: 19, marginTop: 5 }, empty: { alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 16, padding: 24 }, sectionTitle: { color: COLORS.ink, fontSize: 17, fontWeight: '800' }, action: { color: COLORS.terracotta, fontWeight: '700', marginTop: 15 }, dayCard: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 16, borderWidth: 1, marginBottom: 13, padding: 15 }, dayHead: { alignItems: 'flex-start', flexDirection: 'row' }, dayTitle: { color: COLORS.ink, fontSize: 16, fontWeight: '800' }, inline: { alignItems: 'center', flexDirection: 'row', gap: 12 }, smallAction: { color: COLORS.terracotta, fontSize: 12, fontWeight: '800' }, delete: { color: COLORS.danger, fontSize: 12, fontWeight: '700' }, distance: { borderBottomColor: COLORS.line, borderBottomWidth: 1, color: COLORS.muted, fontSize: 11, marginTop: 10, paddingBottom: 11 }, itemRow: { alignItems: 'flex-start', borderBottomColor: COLORS.line, borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingVertical: 12 }, itemDot: { backgroundColor: COLORS.terracotta, borderRadius: 4, height: 8, marginTop: 5, width: 8 }, itemKind: { color: COLORS.gold, fontSize: 9, fontWeight: '800', letterSpacing: 0.8 }, itemTitle: { color: COLORS.ink, fontSize: 14, fontWeight: '700', marginTop: 3 }, addItem: { alignItems: 'center', paddingTop: 13 }, addDay: { alignItems: 'center', backgroundColor: COLORS.terracotta, borderRadius: 13, marginTop: 8, paddingVertical: 15 }, addDayText: { color: COLORS.white, fontSize: 14, fontWeight: '800' }, modalRoot: { flex: 1, justifyContent: 'flex-end' }, backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#00000066' }, sheet: { backgroundColor: COLORS.canvas, borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: '92%', padding: 22, paddingBottom: 30 }, formTitle: { color: COLORS.ink, fontSize: 20, fontWeight: '800', marginBottom: 16 }, formError: { backgroundColor: COLORS.softDanger, borderRadius: 8, color: COLORS.danger, fontSize: 13, marginBottom: 12, padding: 10 }, field: { marginBottom: 12 }, label: { color: COLORS.secondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }, input: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 10, borderWidth: 1, color: COLORS.ink, minHeight: 45, paddingHorizontal: 12, paddingVertical: 10 }, multiline: { minHeight: 76, textAlignVertical: 'top' }, formActions: { flexDirection: 'row', gap: 10, marginTop: 8 }, cancelButton: { alignItems: 'center', borderColor: COLORS.line, borderRadius: 11, borderWidth: 1, flex: 1, paddingVertical: 14 }, cancelText: { color: COLORS.secondary, fontWeight: '700' }, saveButton: { alignItems: 'center', backgroundColor: COLORS.terracotta, borderRadius: 11, flex: 1, paddingVertical: 14 }, saveText: { color: COLORS.white, fontWeight: '800' }, kindWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 14 }, kindChoice: { borderColor: COLORS.line, borderRadius: 9, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 }, kindSelected: { backgroundColor: COLORS.softTerracotta, borderColor: COLORS.terracotta }, kindText: { color: COLORS.secondary, fontSize: 11, fontWeight: '700' }, kindTextSelected: { color: COLORS.terracotta },
 });
+
+
+

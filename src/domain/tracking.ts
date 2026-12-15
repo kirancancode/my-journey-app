@@ -20,6 +20,7 @@ export interface TrackingSession {
   state: TrackingState;
   startedAt: string;
   endedAt?: string;
+  pausedAt?: string;
   pausedDurationSeconds: number;
   segmentNumber?: number;
   points: TrackPoint[];
@@ -75,8 +76,10 @@ export function calculateTrackDistance(points: readonly TrackPoint[]): number {
   return meters;
 }
 
-export function elapsedTrackingSeconds(session: Pick<TrackingSession, 'startedAt' | 'endedAt' | 'pausedDurationSeconds'>, now = new Date().toISOString()): number {
+export function elapsedTrackingSeconds(session: Pick<TrackingSession, 'startedAt' | 'endedAt' | 'pausedAt' | 'pausedDurationSeconds'>, now = new Date().toISOString()): number {
   const start = Date.parse(session.startedAt), end = Date.parse(session.endedAt ?? now);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
-  return Math.max(0, Math.floor((end - start) / 1000) - session.pausedDurationSeconds);
+  const pauseStart = session.pausedAt ? Date.parse(session.pausedAt) : Number.NaN;
+  const activePause = Number.isFinite(pauseStart) ? Math.max(0, Math.floor((end - pauseStart) / 1000)) : 0;
+  return Math.max(0, Math.floor((end - start) / 1000) - session.pausedDurationSeconds - activePause);
 }

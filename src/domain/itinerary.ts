@@ -14,6 +14,7 @@ export interface JourneyDay {
   journeyId: string;
   dayNumber: number;
   travelDate: string;
+  travelTime?: string;
   startDestination?: string;
   endDestination?: string;
   plannedKilometers?: number;
@@ -25,19 +26,27 @@ export interface JourneyDay {
 export interface JourneyDayDraftInput {
   dayNumber: string;
   travelDate: string;
+  travelTime?: string;
   startDestination?: string;
   endDestination?: string;
   plannedKilometers?: string;
   actualKilometers?: string;
+  stops?: JourneyDayStopDraftInput[];
 }
+
+export type JourneyDayStopStatus = 'pending' | 'ongoing' | 'completed';
+export interface JourneyDayStop { id: string; journeyDayId: string; position: number; placeName: string; notes?: string; status: JourneyDayStopStatus; isDetour: boolean; arrivedAt?: string; departedAt?: string; arrivedLatitude?: number; arrivedLongitude?: number; completedLatitude?: number; completedLongitude?: number; createdAt: string; updatedAt: string }
+export interface JourneyDayStopDraftInput { id?: string; placeName: string; isDetour?: boolean }
 
 export interface ValidatedJourneyDayInput {
   dayNumber: number;
   travelDate: string;
+  travelTime?: string;
   startDestination?: string;
   endDestination?: string;
   plannedKilometers?: number;
   actualKilometers?: number;
+  stops: JourneyDayStopDraftInput[];
 }
 
 export interface ItineraryItem {
@@ -73,7 +82,7 @@ export interface ValidatedItineraryItemInput {
 }
 
 export type JourneyDayErrors = Partial<
-  Record<'dayNumber' | 'travelDate' | 'startDestination' | 'endDestination' | 'plannedKilometers' | 'actualKilometers', string>
+  Record<'dayNumber' | 'travelDate' | 'startDestination' | 'endDestination' | 'plannedKilometers' | 'actualKilometers' | 'stops', string>
 >;
 
 export type ItineraryItemErrors = Partial<
@@ -102,6 +111,8 @@ export function validateJourneyDay(input: JourneyDayDraftInput): {
 
   const travelDate = input.travelDate.trim();
   if (!isIsoCalendarDate(travelDate)) errors.travelDate = 'Enter a valid date in YYYY-MM-DD format.';
+  const travelTime = input.travelTime?.trim() ?? '';
+  if (travelTime && !isValidLocalTime(travelTime)) errors.travelDate = 'Choose a valid travel time.';
 
   const startDestination = trimOptional(input.startDestination);
   const endDestination = trimOptional(input.endDestination);
@@ -116,6 +127,8 @@ export function validateJourneyDay(input: JourneyDayDraftInput): {
   const actualKilometers = parseOptionalKilometers(input.actualKilometers);
   if (plannedKilometers === null) errors.plannedKilometers = 'Enter a non-negative distance in kilometers.';
   if (actualKilometers === null) errors.actualKilometers = 'Enter a non-negative distance in kilometers.';
+  const stops = (input.stops ?? []).map((stop) => ({ ...(stop.id ? { id: stop.id } : {}), ...(stop.isDetour ? { isDetour: true } : {}), placeName: stop.placeName.trim() }));
+  if (stops.some((stop) => !stop.placeName || Array.from(stop.placeName).length > 160)) errors.stops = 'Each place needs a name of 1 to 160 characters.';
 
   if (Object.keys(errors).length > 0) return { errors };
   return {
@@ -123,10 +136,12 @@ export function validateJourneyDay(input: JourneyDayDraftInput): {
     value: {
       dayNumber,
       travelDate,
+      ...(travelTime ? { travelTime } : {}),
       ...(startDestination ? { startDestination } : {}),
       ...(endDestination ? { endDestination } : {}),
       ...(typeof plannedKilometers === 'number' ? { plannedKilometers } : {}),
       ...(typeof actualKilometers === 'number' ? { actualKilometers } : {}),
+      stops,
     },
   };
 }

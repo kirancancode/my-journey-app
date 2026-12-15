@@ -4,6 +4,15 @@ All notable project changes are recorded here. The first entry records the SDD f
 
 ## Unreleased
 
+
+
+- Added an offline calendar picker to the planned start date field, with month navigation, selectable dates, and a Clear date option. Manual date entry and local YYYY-MM-DD storage remain supported. TypeScript and Android bundle export pass; phone-side interaction is pending.
+- Replaced the action-heavy journey feed with ordered Planned, Completed, Ongoing, Drafts, and Archived sections, concise summary cards, and a Journey Details hub for advanced operations. Removed redundant top back controls and routed bottom/system Back through journey details. Manual Android UI validation is pending.
+
+- Added a centered plus button labeled Add journey to the bottom bar; removed duplicate add controls from the scrolling journey list.
+- Added 48 dp Android bottom clearance to keep app navigation above three-button system controls.
+- Moved primary app navigation to a bottom bar and added a large bottom return-to-Journeys action for sub-screens; Android system Back now returns to the journey list. TypeScript and Android bundle checks pass.
+- Updated MapLibre React Native to 11.5.2 to fix Android compilation against React Native 0.88 (getReactTag() API); TypeScript, dependency-tree, and Android JS bundle checks pass. A full Android native rebuild is pending on the connected device.
 - Established initial product, architecture, quality, roadmap, traceability, and feature specification documents.
 - Implemented the approved Journey Management create/list slice with a versioned SQLite schema, offline-first form, and local journey list.
 - Implemented the approved Journey Editing slice with prefilled Draft editing, guarded parameterized SQLite updates, and not-found handling.

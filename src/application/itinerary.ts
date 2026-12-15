@@ -6,6 +6,7 @@ import {
   type ItineraryItemDraftInput,
   type JourneyDay,
   type JourneyDayDraftInput,
+  type JourneyDayStop,
 } from '../domain/itinerary.ts';
 import { createLocalId } from '../domain/ids.ts';
 import type { ItineraryRepository } from '../infrastructure/sqlite/SQLiteItineraryRepository.ts';
@@ -29,16 +30,22 @@ export async function saveJourneyDay(
   const validation = validateJourneyDay(input);
   if (!validation.value) return { ok: false, kind: 'validation', errors: validation.errors };
   const now = new Date().toISOString();
+  const dayId = existing?.id ?? createLocalId('day');
+  const stops: JourneyDayStop[] = validation.value.stops.map((stop, position) => ({ id: stop.id ?? createLocalId('dst'), journeyDayId: dayId, position, placeName: stop.placeName, status: 'pending', isDetour: stop.isDetour ?? false, createdAt: now, updatedAt: now }));
+  const firstPlace = stops[0]?.placeName;
+  const lastPlace = stops[stops.length - 1]?.placeName;
   const day: JourneyDay = {
-    id: existing?.id ?? createLocalId('day'),
+    id: dayId,
     journeyId,
     ...validation.value,
+    startDestination: firstPlace ?? validation.value.startDestination,
+    endDestination: lastPlace ?? validation.value.endDestination,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
   try {
-    if (existing) return (await repository.updateDay(day)) ? { ok: true } : { ok: false, kind: 'not-found' };
-    await repository.createDay(day);
+    if (existing) return (await repository.updateDay(day, stops)) ? { ok: true } : { ok: false, kind: 'not-found' };
+    await repository.createDay(day, stops);
     return { ok: true };
   } catch (error) {
     return isUniqueConflict(error) ? { ok: false, kind: 'conflict' } : { ok: false, kind: 'persistence' };

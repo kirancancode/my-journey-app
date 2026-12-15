@@ -1,6 +1,6 @@
 # Media Management — requirements
 
-**Status:** Approved under whole-application implementation authorization. Version 1.0.
+**Status:** Approved under whole-application implementation authorization. Version 1.1.
 
 ## Stories
 - US-MED-001: Select photos, videos, receipts, and documents explicitly from device providers.
@@ -20,6 +20,7 @@
 - FR-MED-009: Captions and tags can be edited without modifying the source item.
 - FR-MED-010: The user can add or correct optional capture time and paired GPS coordinates when the picker does not provide them.
 - FR-MED-011: When a selected JPEG contains standard EXIF capture time or GPS data, the app extracts it from the metadata header without decoding image pixels.
+- FR-MED-012: Show media items with saved coordinates on a photo map; selecting a marker shows its file name, caption, and coordinates.
 
 ## Non-functional requirements
 - NFR-MED-001: Media associations are stored offline and work without network access.

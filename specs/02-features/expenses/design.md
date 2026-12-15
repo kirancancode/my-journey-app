@@ -4,7 +4,9 @@
 
 ## Persistence and contracts
 
-Schema v5 adds `expenses` and `journey_budgets`. `expenses` has a stable ID, journey ID, optional day ID, category, integer minor-unit amount, uppercase currency, date, optional note and media asset ID, timestamps. A composite foreign key checks `(journey_day_id, journey_id)` against the owning day. A `BEFORE DELETE` day trigger clears only expense day links; journey deletion cascades expenses. Budgets are unique per `(journey_id, currency_code)`.
+Schema v5 adds `expenses` and `journey_budgets`. `expenses` has a stable ID, journey ID, optional day and stop IDs, category, integer minor-unit amount, uppercase currency, date, optional time, note and media asset ID, timestamps. A composite foreign key checks `(journey_day_id, journey_id)` against the owning day. A `BEFORE DELETE` day trigger clears only expense day links; journey deletion cascades expenses. Budgets are unique per `(journey_id, currency_code)`. Migration 17 adds nullable `spent_time`, preserving `spent_on` for daily grouping.
+
+The journey-level Expenses screen is a read-only report. Add/edit/delete occurs from the associated place details in Itinerary.
 
 The application layer validates category, calendar date, positive amount, currency and amount exponent; repositories map between UI major-unit strings and integer minor units. Summaries use grouped SQL by currency/category/date. Dashboard and vehicle statistics query only compatible values.
 

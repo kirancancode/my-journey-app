@@ -12,8 +12,8 @@ export interface ExpenseRepository {
 }
 
 interface ExpenseRow {
-  id: string; journey_id: string; journey_day_id: string | null; category: Expense['category']; amount_minor: number;
-  currency_code: string; spent_on: string; notes: string | null; receipt_media_id: string | null; created_at: string; updated_at: string;
+  id: string; journey_id: string; journey_day_id: string | null; journey_day_stop_id: string | null; category: Expense['category']; amount_minor: number;
+  currency_code: string; spent_on: string; spent_time: string | null; notes: string | null; receipt_media_id: string | null; created_at: string; updated_at: string;
 }
 
 export class SQLiteExpenseRepository implements ExpenseRepository {
@@ -23,7 +23,7 @@ export class SQLiteExpenseRepository implements ExpenseRepository {
 
   async listExpenses(journeyId: string): Promise<Expense[]> {
     const rows = await this.database.getAllAsync<ExpenseRow>(
-      `SELECT id, journey_id, journey_day_id, category, amount_minor, currency_code, spent_on, notes, receipt_media_id, created_at, updated_at
+      `SELECT id, journey_id, journey_day_id, journey_day_stop_id, category, amount_minor, currency_code, spent_on, spent_time, notes, receipt_media_id, created_at, updated_at
        FROM expenses WHERE journey_id = ? ORDER BY spent_on DESC, created_at DESC, id DESC;`, journeyId,
     );
     return rows.map(mapExpense);
@@ -38,19 +38,19 @@ export class SQLiteExpenseRepository implements ExpenseRepository {
 
   async createExpense(expense: Expense): Promise<void> {
     await this.database.runAsync(
-      `INSERT INTO expenses (id, journey_id, journey_day_id, category, amount_minor, currency_code, spent_on, notes, receipt_media_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      expense.id, expense.journeyId, expense.journeyDayId ?? null, expense.category, expense.amountMinor, expense.currencyCode,
-      expense.spentOn, expense.notes ?? null, expense.receiptMediaId ?? null, expense.createdAt, expense.updatedAt,
+      `INSERT INTO expenses (id, journey_id, journey_day_id, journey_day_stop_id, category, amount_minor, currency_code, spent_on, spent_time, notes, receipt_media_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      expense.id, expense.journeyId, expense.journeyDayId ?? null, expense.journeyDayStopId ?? null, expense.category, expense.amountMinor, expense.currencyCode,
+      expense.spentOn, expense.spentTime ?? null, expense.notes ?? null, expense.receiptMediaId ?? null, expense.createdAt, expense.updatedAt,
     );
   }
 
   async updateExpense(expense: Expense): Promise<boolean> {
     const result = await this.database.runAsync(
-      `UPDATE expenses SET journey_day_id = ?, category = ?, amount_minor = ?, currency_code = ?, spent_on = ?, notes = ?, updated_at = ?
+      `UPDATE expenses SET journey_day_id = ?, journey_day_stop_id = ?, category = ?, amount_minor = ?, currency_code = ?, spent_on = ?, spent_time = ?, notes = ?, updated_at = ?
        WHERE journey_id = ? AND id = ?;`,
-      expense.journeyDayId ?? null, expense.category, expense.amountMinor, expense.currencyCode, expense.spentOn,
-      expense.notes ?? null, expense.updatedAt, expense.journeyId, expense.id,
+      expense.journeyDayId ?? null, expense.journeyDayStopId ?? null, expense.category, expense.amountMinor, expense.currencyCode, expense.spentOn,
+      expense.spentTime ?? null, expense.notes ?? null, expense.updatedAt, expense.journeyId, expense.id,
     );
     return result.changes === 1;
   }
@@ -79,8 +79,8 @@ export class SQLiteExpenseRepository implements ExpenseRepository {
 function mapExpense(row: ExpenseRow): Expense {
   return {
     id: row.id, journeyId: row.journey_id, category: row.category, amountMinor: row.amount_minor,
-    currencyCode: row.currency_code, spentOn: row.spent_on, createdAt: row.created_at, updatedAt: row.updated_at,
-    ...(row.journey_day_id ? { journeyDayId: row.journey_day_id } : {}),
+    currencyCode: row.currency_code, spentOn: row.spent_on, ...(row.spent_time ? { spentTime: row.spent_time } : {}), createdAt: row.created_at, updatedAt: row.updated_at,
+    ...(row.journey_day_id ? { journeyDayId: row.journey_day_id } : {}), ...(row.journey_day_stop_id ? { journeyDayStopId: row.journey_day_stop_id } : {}),
     ...(row.notes ? { notes: row.notes } : {}), ...(row.receipt_media_id ? { receiptMediaId: row.receipt_media_id } : {}),
   };
 }

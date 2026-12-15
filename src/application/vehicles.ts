@@ -35,7 +35,7 @@ export async function archiveVehicle(repository: VehicleRepository, id: string, 
   catch { return { ok: false, kind: 'persistence', message: 'The vehicle status could not be changed.' }; }
 }
 
-export async function addVehicleOdometer(repository: VehicleRepository, vehicleId: string, input: { recordedOn: string; kilometers: string }): Promise<VehicleOperationResult> {
+export async function addVehicleOdometer(repository: VehicleRepository, vehicleId: string, input: { recordedOn: string; recordedTime?: string; kilometers: string }): Promise<VehicleOperationResult> {
   try {
     const vehicle = await repository.getVehicle(vehicleId);
     if (!vehicle) return { ok: false, kind: 'not-found' };
@@ -51,7 +51,7 @@ export async function addVehicleOdometer(repository: VehicleRepository, vehicleI
   } catch { return { ok: false, kind: 'persistence', message: 'The odometer reading could not be saved.' }; }
 }
 
-export async function addVehicleFuel(repository: VehicleRepository, vehicleId: string, input: { recordedOn: string; odometerKm: string; liters: string; amount: string; currencyCode: string }): Promise<VehicleOperationResult> {
+export async function addVehicleFuel(repository: VehicleRepository, vehicleId: string, input: { recordedOn: string; recordedTime?: string; odometerKm: string; liters: string; amount: string; currencyCode: string }): Promise<VehicleOperationResult> {
   try {
     const vehicle = await repository.getVehicle(vehicleId);
     if (!vehicle) return { ok: false, kind: 'not-found' };
@@ -68,7 +68,7 @@ export async function addVehicleFuel(repository: VehicleRepository, vehicleId: s
   } catch { return { ok: false, kind: 'persistence', message: 'The fuel entry could not be saved.' }; }
 }
 
-export async function addVehicleMaintenance(repository: VehicleRepository, vehicleId: string, input: { servicedOn: string; description: string; odometerKm?: string; amount?: string; currencyCode?: string }): Promise<VehicleOperationResult> {
+export async function addVehicleMaintenance(repository: VehicleRepository, vehicleId: string, input: { servicedOn: string; servicedTime?: string; description: string; odometerKm?: string; amount?: string; currencyCode?: string }): Promise<VehicleOperationResult> {
   try {
     const vehicle = await repository.getVehicle(vehicleId);
     if (!vehicle) return { ok: false, kind: 'not-found' };

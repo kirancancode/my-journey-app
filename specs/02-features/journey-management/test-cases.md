@@ -24,7 +24,7 @@
 - `tsc --noEmit`: PASS.
 - `expo export --platform all`: PASS; Metro bundled Android and iOS JavaScript bundles.
 - User reported `npm start` completed successfully.
-- `expo install --check`: BLOCKED by restricted registry access (`EACCES`). Offline SDK metadata reports `react-native@0.88.1` as the expected version; the lockfile currently installs 0.88.0.
+- Current dependency state: Expo SDK 58 with React Native 0.88.2, expo-location 58.0.24, expo-task-manager 58.0.15, and MapLibre 11.5.2; Expo prebuild config resolves. Registry version-check was not rerun.
 - SQLite/device UI behavior, offline operation on device, and force-close/relaunch persistence: NOT TESTED; user will perform manual phone validation.
 
 ## Acceptance criterion status
@@ -35,3 +35,16 @@
 | AC-JRN-002 | NOT TESTED | Ordered query is implemented and both platform bundles compile; user will verify list persistence after restart. |
 | AC-JRN-003 | NOT TESTED | Invalid-input and no-write domain/use-case tests pass; user will verify rendered error and retained form values. |
 | AC-JRN-004 | NOT TESTED | Persistence exception path is covered with a repository mock; runtime UI recovery remains for manual validation. |
+
+## Journey list and details UI validation
+
+| Criterion | Status | Manual scenario |
+|---|---|---|
+| AC-JRN-010 | NOT TESTED | Create journeys in multiple states and verify visible sections are ordered Planned, Completed, Ongoing, Drafts, Archived, with empty groups omitted. |
+| AC-JRN-011 | NOT TESTED | Verify date, distance, tracked duration, status, and associated vehicle icon on both populated and missing-data rows. |
+| AC-JRN-012 | NOT TESTED | Tap each journey card and verify it opens that journey's details and each advanced action routes to the matching screen. |
+| AC-JRN-013 | NOT TESTED | Use bottom return and Android system Back from journey tools and details; verify the details/list hierarchy. |
+| AC-JRN-014 | NOT TESTED | Inspect list, details, and subfeatures to confirm redundant top back links are absent. |
+| AC-JRN-015 | NOT TESTED | Open the calendar while creating and editing; select a date and verify the field and saved journey show the same `YYYY-MM-DD` value. |
+| AC-JRN-017 | NOT TESTED | Navigate across month/year boundaries and February in a leap year; select dates and verify no day shifts on device. |
+| AC-JRN-018 | NOT TESTED | Create/edit a journey, verify calendar/time default to today and now, adjust both, restart, and confirm local values persist. |
