@@ -19,3 +19,7 @@ Feature requirements, designs, tasks, acceptance criteria, and test cases are in
 ## Development
 
 Use Node.js 22.13+, 24.3+, or 26+ for Expo SDK 58. Run `npm install`, `npm start`, `npm test`, and `npm exec -- tsc --noEmit`.
+
+## Android APK releases
+
+The GitHub Actions workflow builds a debug-signed Android APK and attaches it to a prerelease. Push a version tag such as `v0.1.0`, or run **Build Android APK and Release** from the Actions tab and provide a tag. Download the APK from the resulting GitHub Release and allow installation from the browser or file manager when prompted. This debug APK is intended for testing and is not a production-signed Play Store build.

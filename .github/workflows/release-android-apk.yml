@@ -1,0 +1,82 @@
+name: Build Android APK and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to create (for example v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.13.0"
+          cache: npm
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build debug APK
+        run: cd android && ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Prepare release tag and APK
+        id: release
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            release_tag="$INPUT_RELEASE_TAG"
+          else
+            release_tag="$GITHUB_REF_NAME"
+          fi
+
+          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+            echo "Release tag must look like v1.2.3 or v1.2.3-beta.1." >&2
+            exit 1
+          fi
+
+          apk_path="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [[ ! -f "$apk_path" ]]; then
+            echo "Expected APK was not produced at $apk_path." >&2
+            exit 1
+          fi
+
+          release_apk="MyJourney-${release_tag}-debug.apk"
+          cp "$apk_path" "$release_apk"
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "apk=$release_apk" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_APK: ${{ steps.release.outputs.apk }}
+        run: |
+          gh release create "$RELEASE_TAG" "$RELEASE_APK" \
+            --target "$GITHUB_SHA" \
+            --title "MyJourney $RELEASE_TAG (debug APK)" \
+            --notes "Installable debug-signed Android APK built from commit $GITHUB_SHA." \
+            --prerelease
