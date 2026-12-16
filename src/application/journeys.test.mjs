@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createJourney, deleteJourney, duplicateJourney, updateJourney } from './journeys.ts';
+import { journeySectionLifecycle } from './journeySections.ts';
 
 test('creates a Draft record and returns success only after repository completion', async () => {
   const stored = [];
@@ -51,21 +52,22 @@ test('reports persistence failure without returning a saved journey', async () =
   assert.deepEqual(result, { ok: false, kind: 'persistence' });
 });
 
-test('updates a Draft through the repository using the shared validation rules', async () => {
+test('updates a non-archived journey through the repository using shared validation rules', async () => {
   let updatedId;
   let updatedFields;
   const repository = {
     async create() {},
     async list() { return []; },
     async getById() { return undefined; },
-    async updateDraft(id, fields) {
+    async updateDetails(id, expectedLifecycle, fields) {
       updatedId = id;
+      assert.equal(expectedLifecycle, 'ongoing');
       updatedFields = fields;
       return true;
     },
   };
 
-  const result = await updateJourney(repository, 'jrn_existing', {
+  const result = await updateJourney(repository, 'jrn_existing', 'ongoing', {
     title: '  New title ',
     mode: 'bicycle',
     description: '  note  ',
@@ -88,29 +90,29 @@ test('rejects invalid edits without writing', async () => {
     async create() {},
     async list() { return []; },
     async getById() { return undefined; },
-    async updateDraft() {
+    async updateDetails() {
       writes += 1;
       return true;
     },
   };
 
-  const result = await updateJourney(repository, 'jrn_existing', { title: '', mode: 'car' });
+  const result = await updateJourney(repository, 'jrn_existing', 'draft', { title: '', mode: 'car' });
 
   assert.equal(result.ok, false);
   assert.equal(result.kind, 'validation');
   assert.equal(writes, 0);
 });
 
-test('reports a missing or non-editable Draft without inserting a replacement', async () => {
+test('reports a missing or stale journey without inserting a replacement', async () => {
   let inserts = 0;
   const repository = {
     async create() { inserts += 1; },
     async list() { return []; },
     async getById() { return undefined; },
-    async updateDraft() { return false; },
+    async updateDetails() { return false; },
   };
 
-  const result = await updateJourney(repository, 'jrn_missing', { title: 'Trip', mode: 'car' });
+  const result = await updateJourney(repository, 'jrn_missing', 'planned', { title: 'Trip', mode: 'car' });
 
   assert.deepEqual(result, { ok: false, kind: 'not-found' });
   assert.equal(inserts, 0);
@@ -121,12 +123,29 @@ test('reports repository failure for an edit while preserving the form contract'
     async create() {},
     async list() { return []; },
     async getById() { return undefined; },
-    async updateDraft() { throw new Error('disk full'); },
+    async updateDetails() { throw new Error('disk full'); },
   };
 
-  const result = await updateJourney(repository, 'jrn_existing', { title: 'Trip', mode: 'car' });
+  const result = await updateJourney(repository, 'jrn_existing', 'completed', { title: 'Trip', mode: 'car' });
 
   assert.deepEqual(result, { ok: false, kind: 'persistence' });
+});
+
+test('keeps archived journeys read-only without calling the repository', async () => {
+  let writes = 0;
+  const repository = { async updateDetails() { writes += 1; return true; } };
+  assert.deepEqual(await updateJourney(repository, 'jrn_archived', 'archived', { title: 'Trip', mode: 'car' }), { ok: false, kind: 'read-only' });
+  assert.equal(writes, 0);
+});
+
+test('derives planned and incomplete sections from the journey start and active place', () => {
+  const journey = { lifecycle: 'planned', plannedStartDate: '2028-05-10' };
+  assert.equal(journeySectionLifecycle(journey, false, '2028-05-09'), 'planned');
+  assert.equal(journeySectionLifecycle(journey, false, '2028-05-10'), 'ongoing');
+  assert.equal(journeySectionLifecycle({ ...journey, plannedStartDate: '2028-05-01' }, false, '2028-05-10'), 'ongoing');
+  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed' }, false, '2028-05-10'), 'completed');
+  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed' }, true, '2028-05-10'), 'ongoing');
+  assert.equal(journeySectionLifecycle({ lifecycle: 'ongoing', plannedStartDate: '2028-05-20' }, false, '2028-05-10'), 'planned');
 });
 
 test('duplicates only basic journey details into a new Draft within the title limit', async () => {

@@ -1,4 +1,5 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import type { MediaAsset, MediaType } from '../domain/media.ts';
 import { createLocalId } from '../domain/ids.ts';
 import type { MediaRepository } from '../infrastructure/sqlite/SQLiteMediaRepository.ts';
@@ -12,11 +13,22 @@ export async function pickJourneyMedia(): Promise<PickedMedia[] | undefined> {
   return Promise.all(selection.result.map(async (file) => ({ uri: file.uri, name: file.name, ...(file.type ? { mimeType: file.type } : {}), ...(file.size ? { sizeBytes: file.size } : {}), ...(await readCaptureMetadata(file.uri, file.name, file.type)) })));
 }
 
-export async function pickReceiptFile(): Promise<PickedMedia | undefined> {
-  const selection = await File.pickFileAsync({ mimeTypes: ['image/*', 'application/pdf'] });
-  if (selection.canceled) return undefined;
-  const file = selection.result;
-  return { uri: file.uri, name: file.name, ...(file.type ? { mimeType: file.type } : {}), ...(file.size ? { sizeBytes: file.size } : {}), ...(await readCaptureMetadata(file.uri, file.name, file.type)) };
+export async function captureReceipt(): Promise<PickedMedia | undefined> {
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) throw new Error('Camera permission is required to capture a receipt.');
+
+  const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+  if (result.canceled || !result.assets[0]) return undefined;
+  const asset = result.assets[0];
+  const name = asset.fileName ?? `receipt-${Date.now()}.jpg`;
+  const mimeType = asset.mimeType ?? 'image/jpeg';
+  return {
+    uri: asset.uri,
+    name,
+    mimeType,
+    ...(asset.fileSize ? { sizeBytes: asset.fileSize } : {}),
+    ...(await readCaptureMetadata(asset.uri, name, mimeType)),
+  };
 }
 
 export function mediaAssetFromSelection(input: { journeyId: string; selected: PickedMedia; mediaType: MediaType; now?: string; journeyDayId?: string; journeyDayStopId?: string; journalEntryId?: string; expenseId?: string }): MediaAsset {

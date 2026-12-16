@@ -1,6 +1,6 @@
 # Expenses — requirements
 
-**Status:** Expense and receipt selection/linking implemented; Android provider acceptance remains NOT TESTED.
+**Status:** Expense and camera receipt capture/linking implemented; physical camera acceptance remains NOT TESTED.
 
 ## Objective and stories
 
@@ -26,13 +26,14 @@ Keep a portable, offline record of journey spending, optionally linked to a trav
 - FR-EXP-010: Receipt association must not grant the app ownership of an original gallery file; removing the association does not delete originals.
 - FR-EXP-011: The journey-level Expenses screen shall be a read-only summary of spending across places; add/edit/delete shall be available from the associated place in Itinerary.
 - FR-EXP-012: Expense entry shall offer a local calendar date and editable HH:MM time, defaulting to the current local date/time; both values shall persist offline.
+- FR-EXP-013: Add or replace a receipt from a place's cost card by capturing an image with the device camera; do not open the gallery or file picker.
 
 ## Data decisions
 
 - Amount is accepted as a decimal major-unit string and stored as integer minor units. Currency is a three-letter uppercase ISO 4217 code with its standard 0/2/3 minor digit exponent. No conversion occurs.
 - Amount must be positive. Budget may be zero. Date is an ISO calendar date. Notes are optional trimmed text up to 1000 Unicode code points.
 - Expenses remain attached to their journey if their day is deleted; only the day link is cleared.
-- Receipt selection is delegated to the media module; expense references a stable media asset ID, never an arbitrary path or gallery-wide scan.
+- Receipt capture is delegated to the device camera and media module; expense references a stable media asset ID, never an arbitrary path or gallery-wide scan.
 - Archived journeys permit reading only.
 
 ## Non-functional requirements

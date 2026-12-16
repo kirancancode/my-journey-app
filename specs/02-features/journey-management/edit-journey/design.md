@@ -1,22 +1,22 @@
 # Journey Editing — design
 
-**Status:** Approved implementation design, version 0.1 (2026-12-10)
+**Status:** Implemented; editing is available for all non-archived journeys.
 
 ## Proposed flow
 
-Journey list → select a Draft journey → edit form prefilled from local storage → modify fields → validate → execute a local update → return to the list with updated details. Cancel returns to the list without a write. Validation errors remain attached to fields. Persistence or not-found errors leave the form open with entered values intact.
+Journey list → select a non-archived journey → edit form prefilled from local storage → modify fields → validate → execute a local update → return to journey details with updated dates and summary. Cancel returns without a write. Validation errors remain attached to fields. Persistence or not-found errors leave the form open with entered values intact.
 
 ## Data and interface contracts
 
-- `UpdateJourneyInput`: stable journey `id`, title, mode, optional description, optional date-only planned start.
-- `UpdateJourneyResult`: success with updated summary; validation failure with field errors; not-found/not-editable; persistence failure.
+- `UpdateJourneyInput`: stable journey `id`, title, mode, optional description, optional local planned start date/time.
+- `UpdateJourneyResult`: success; validation failure with field errors; not-found/read-only; persistence failure.
 - `JourneyRepository.getById(id)`: return saved summary or `undefined`.
-- `JourneyRepository.updateDraft(id, validatedFields)`: parameterized single-statement update restricted to `lifecycle = 'draft'`; return whether exactly one row changed.
+- `JourneyRepository.updateDetails(id, expectedLifecycle, validatedFields)`: parameterized update restricted to the expected, non-archived lifecycle; return whether exactly one row changed.
 - List ordering remains `created_at DESC, id DESC`; editing does not reorder a journey because `created_at` is immutable.
 
 ## Boundaries
 
-The list screen exposes an accessible edit action. The form owns only draft input and field errors. An application use case loads the selected journey, validates edits, and calls repository methods. The SQLite adapter owns SQL and distinguishes a zero-row update from a database error. UI code does not execute SQL.
+The details screen exposes an accessible edit action for non-archived journeys. The form owns input and field errors. The SQLite adapter owns SQL and distinguishes a zero-row update from a database error. Archived journeys remain read-only.
 
 ## Failure and offline behavior
 
@@ -26,13 +26,11 @@ No network operation is added. Load failure is shown separately from an empty or
 
 Use bound parameters. The update statement must leave `id`, `created_at`, and `lifecycle` unchanged. Do not log user-entered journey details. This feature adds no permissions or external services.
 
-## Proposed implementation plan (after approval)
+## Implementation
 
-1. Add `getById` and `updateDraft` to the repository contract and SQLite adapter.
-2. Add a typed update use case that reuses domain validation.
-3. Make Draft list cards open the edit form and add a cancel/save flow.
-4. Add unit tests for prefilled data contract, validation/no-write, missing row, persistence failure, and metadata preservation; add device acceptance checks.
-5. Update the feature tasks and changelog with evidence.
+1. Load a selected journey and enforce the expected lifecycle in the repository update.
+2. Reuse shared validation and the save/discard/cancel flow.
+3. Keep `id`, `created_at`, and lifecycle unchanged while updating journey details.
 
 Affected files: `src/application/journeys.ts`, `src/infrastructure/sqlite/SQLiteJourneyRepository.ts`, `src/features/journeys/JourneyListScreen.tsx`, `src/features/journeys/JourneyFormScreen.tsx`, and associated tests. No database migration or new package is proposed.
 

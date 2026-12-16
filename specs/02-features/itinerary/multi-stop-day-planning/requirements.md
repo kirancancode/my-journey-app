@@ -1,6 +1,6 @@
 # Manual multi-stop day planning — requirements
 
-**Status:** Approved; implementation underway 2026-12-15  
+**Status:** Implemented; device validation pending
 **Version:** 0.2  
 **Traceability:** BR-002, BR-003, BR-005; NFR-001, NFR-002, NFR-006
 
@@ -15,13 +15,13 @@ A travel day can include several places. The day editor needs enough room for a 
 - Enter planned and actual day distance manually in kilometers.
 - Track each place as pending, ongoing, or completed; capture arrival and completion timestamps on device.
 - Capture current device GPS coordinates and date/time on Arrived and Complete when permission and a fix are available; GPS unavailability shall not block progress.
-- Add a quick detour during transit after the completed place and before Up Next; it is immediately recorded at current time/location and starts as ongoing.
+- Add a next stop only from an ongoing place, after any queued detours; new detours start pending and appear before the next planned place.
 - Review places in an ordered timeline instead of a single arrow-separated line.
 - Open each timeline entry to manage its notes, stop-linked costs, and selected photos within Itinerary; details remain editable after completion.
 - Record costs with existing expense category, currency, date, notes, and receipt behavior, but associate each expense with the stop as well as the day.
 - Show the next pending planned place as Up Next. Planned places and detours retain event order and show recorded dates/times.
 - Save places in order in local SQLite as part of the same transaction as their parent day.
-- Keep existing itinerary activities and other items separate from route places.
+- Show activities and other itinerary items in the same timeline as places and detours.
 - Preserve existing start/end place values when editing older days.
 - Keep the full flow offline; do not call mapping, search, geocoding, or routing services.
 
@@ -53,11 +53,11 @@ Google Maps, Places, Routes, any other map provider, coordinate entry, automatic
 - FR-MSD-013: Costs shall use existing expense records with both day and stop associations rather than an additional per-place cost field; this preserves category, currency, notes, and receipt behavior.
 - FR-MSD-014: Completing a place shall save current latitude/longitude when available. Permission denial or GPS failure shall not block completion; coordinates remain absent and the timestamp is saved.
 - FR-MSD-015: A completed place shall display its completion date, time, and saved coordinates for later map rendering.
-- FR-MSD-016: After completing a place and while in transit before Up Next, the user shall be able to add an unplanned detour. It shall be inserted immediately before Up Next, start ongoing, and retain its timestamp/GPS when available.
+- FR-MSD-016: An unplanned detour shall be queued as a pending next place from an ongoing place and inserted before the next planned destination.
 - FR-MSD-017: Timeline entry details shall support notes, stop-linked expenses, and stop-linked selected media within Itinerary, without navigation to separate Expenses, Journal, or Media screens.
 - FR-MSD-018: A stop-linked expense shall retain existing category, currency, amount, date, notes, and receipt behavior and be associated with both its day and stop.
 - FR-MSD-019: Only the next pending planned place may be marked Arrived, and only when no place is ongoing. Arrival records date/time and current GPS coordinates when available.
-- FR-MSD-020: During transit after completing a place and before the next planned place, Add detour shall capture timestamp/GPS when available, insert an ongoing detour before Up Next, and preserve other place identities/progress.
+- FR-MSD-020: Add stop next shall appear only while a place is ongoing and shall follow its queued detours; no active place means no add-stop control.
 - FR-MSD-021: Complete records departure date/time/GPS when available. Details remain editable before or after completion; missing permission or GPS shall not block the status change.
 - FR-MSD-022: The timeline shall retain planned route order, place detours at their insertion point, and display recorded arrival/departure date/time.
 - FR-MSD-023: The user shall be able to queue one or more pending detours after an ongoing place and before the next planned destination.
@@ -71,6 +71,10 @@ Google Maps, Places, Routes, any other map provider, coordinate entry, automatic
 - FR-MSD-031: Journey-level Expenses, Journal, and Photos/Videos destinations shall provide read-only aggregate views; editing remains in Itinerary place details.
 - FR-MSD-032: Travel days shall be collapsible accordions with no more than one day expanded at once.
 - FR-MSD-033: The timeline shall expose repeatable Add stop next while a place is ongoing, inserting each queued detour before the next planned destination.
+- FR-MSD-034: A detour shall use the same place detail screen and operations as a planned place; only its timeline entry shall display a DETOUR label.
+- FR-MSD-035: At most one place may be ongoing across all journeys.
+- FR-MSD-036: Activities and itinerary items shall be interleaved with places by available times while preserving source order where times are missing.
+- FR-MSD-037: A past uncompleted journey shall remain incomplete until the user explicitly marks it Completed.
 
 ## Non-functional requirements
 
@@ -98,9 +102,9 @@ Add `journey_day_stops` with stable ID, parent day ID, position, place name, not
 - AC-MSD-011: Given costs are added from a timeline place's detail view, they are associated with that place; day totals remain visible grouped by currency.
 - AC-MSD-012: Given a place is completed and location permission/fix is available, then its completion date, time, latitude, and longitude are saved and displayed.
 - AC-MSD-013: Given location permission is denied or GPS fails, when Complete is pressed, then the place still becomes completed with its timestamp and no coordinate value.
-- AC-MSD-014: Given a place is ongoing, Add detour is unavailable. After it is completed, a detour can be logged during transit before Up Next, without changing other places' progress.
+- AC-MSD-014: Given a place is ongoing, Add stop next appears after its queued detours; if no place is ongoing, the control is absent.
 - AC-MSD-015: Given a stop is opened from the timeline, notes, costs, and photos can be added or edited without leaving Itinerary and remain linked to that stop.
-- AC-MSD-016: Given the traveler is in transit between a completed stop and Up Next, Add detour captures current timestamp/location when available, inserts an ongoing detour before Up Next, and updates the detour count.
+- AC-MSD-016: Given a stop is added next, it is pending and inserted after any queued detours before Up Next.
 - AC-MSD-017: Given a planned stop or detour is completed, its completion date/time/GPS are saved when available; stop details remain editable afterward.
 - AC-MSD-018: Given a day has planned stops and detours, the timeline preserves route/event order and displays actual recorded arrival/departure date/time.
 - AC-MSD-019: Given a stop is removed, its notes are removed with it while expenses/media retain their journey/day records and lose only the optional stop association; original files remain untouched.
@@ -113,3 +117,6 @@ Add `journey_day_stops` with stable ID, parent day ID, position, place name, not
 - AC-MSD-026: Given a cost is added or edited, its calendar defaults to today and time defaults to now; the selected local date/time persist.
 - AC-MSD-027: Given a journey or travel day is created/edited, its calendar defaults to today and time defaults to now; the selected local date/time persist.
 - AC-MSD-028: Given Expenses, Journal, or Photos/Videos is opened from journey tools, the user sees journey-wide records as read-only and edits these records from Itinerary place details.
+- AC-MSD-029: Given a detour is opened, its details and status operations match a planned place and only the timeline shows its detour label.
+- AC-MSD-030: Given a journey contains places and activities, the timeline interleaves available times and preserves source order for untimed entries.
+- AC-MSD-031: Given an uncompleted journey's dates pass, it remains incomplete until the user marks it Completed.

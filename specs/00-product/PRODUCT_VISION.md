@@ -2,7 +2,7 @@
 
 **Status:** Initial proposal, 2026-12-09  
 **Product:** MyJourney  
-**Tagline:** Plan. Ride. Explore. Remember.
+**Tagline:** Plan. Travel. Explore. Remember.
 
 ## Vision
 

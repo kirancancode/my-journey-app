@@ -13,15 +13,21 @@ Travelers need a day-by-day plan attached to a journey, with daily endpoints and
 
 - Open an itinerary from a journey.
 - Create, edit, and explicitly delete journey days with day number, date, starting/ending destinations, and planned/actual kilometers.
+- Auto-number new days and derive their dates from the journey start; display saved day dates rebased to a changed journey start without rewriting saved dates.
+- Show the total number of itinerary days.
 - Create, edit, and explicitly delete ordered itinerary items of type Stop, Activity, Accommodation, or Sightseeing.
 - Each item may have title, details, place, planned start time, and planned end time.
-- Show days by travel date and day number; show items by position.
+- Show places, detours, and itinerary items in one day timeline, interleaving by available planned/recorded time while preserving each list's order when time is unavailable.
+- Show GPS-recorded distance and departure-to-arrival elapsed time between consecutive places only when the source data is available.
+- Allow adding a next stop only from an ongoing place, after any queued detours. A detour uses the same detail view and operations as a planned place and is labeled only in the timeline.
+- Allow at most one place to be ongoing across journeys.
+- Derive Planned/Ongoing display from the journey start date and ongoing place status. A past, uncompleted journey remains incomplete until the user explicitly marks it Completed; elapsed dates do not auto-complete a journey.
 - Allow planning for Draft/Planned/Ongoing/Completed journeys. Archived itineraries remain viewable but read-only.
 - Work offline and use stable IDs so later expenses and journal entries can associate with a day.
 
 ## Out of scope
 
-Automatic route/distance calculations; GPS tracking; route-map editing; overnight time ranges; currency/expense records; journal/media; accommodation bookings; day templates; cross-journey copy; synchronization; export.
+Automatic planned/overall route calculations; route-map editing; overnight time ranges; currency/expense records; journal/media; accommodation bookings; day templates; cross-journey copy; synchronization; export.
 
 ## User stories
 
@@ -36,12 +42,19 @@ Automatic route/distance calculations; GPS tracking; route-map editing; overnigh
 - FR-ITI-002: A day may include starting/ending destinations and non-negative planned/actual kilometers.
 - FR-ITI-003: The user shall be able to edit and explicitly delete a day; deleting a day shall warn that its itinerary items are also removed.
 - FR-ITI-004: The user shall be able to add a Stop, Activity, Accommodation, or Sightseeing item to a day.
-- FR-ITI-005: Itinerary items shall appear in insertion order within a day and may include optional details, place, and local planned times.
+- FR-ITI-005: Places and itinerary items shall share one timeline. Available planned/recorded times shall interleave entries; missing times shall preserve each entry type's existing order.
 - FR-ITI-006: The user shall be able to edit and explicitly delete an itinerary item.
 - FR-ITI-007: Invalid day/item data shall be explained and shall not be written.
 - FR-ITI-008: An Archived journey shall allow viewing but not changing its days or items.
 - FR-ITI-009: Existing journey identity/status fields shall not be modified by itinerary operations.
 - FR-ITI-010: Expense and journal modules shall be able to associate records through the stable journey-day ID.
+- FR-ITI-011: A new day shall default to the next day number and its corresponding date; the itinerary shall show the total day count.
+- FR-ITI-012: Changing a journey's planned start date shall rebase displayed itinerary day dates by day-number offset without rewriting saved day dates.
+- FR-ITI-013: Add stop next shall appear only for an ongoing place and after its queued detours; no ongoing place means no add-stop action.
+- FR-ITI-014: A detour shall use the same detail and progress behavior as any place and display its detour label only in the timeline.
+- FR-ITI-015: Only one place may be ongoing across journeys. A second attempt shall be rejected with a clear message.
+- FR-ITI-016: Consecutive places shall show GPS route distance and elapsed time from previous departure to next arrival when available; unavailable values shall be omitted.
+- FR-ITI-017: Date-based classification shall not auto-complete a journey after its itinerary dates pass; explicit completion remains user-controlled.
 
 ## Non-functional requirements
 

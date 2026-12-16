@@ -14,7 +14,7 @@ The application layer validates category, calendar date, positive amount, curren
 
 Add an Expenses entry from a journey. The screen shows currency-grouped journey totals, budget rows and category breakdown. A date/day filter reveals daily totals. Add/edit uses an entry form and explicit delete confirmation. Archived journeys hide mutation controls. Budget edits are explicit and scoped to one currency.
 
-Receipt selection is left to the media picker integration. The expense contract stores a nullable media asset ID so receipts can be added without rewriting the expense schema later.
+Receipt capture opens the device camera from a place's cost card. The captured image is linked through the media repository; the expense contract stores a nullable media asset ID and the original camera file is left in place.
 
 ## Failure, security, and offline behavior
 

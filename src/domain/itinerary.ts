@@ -1,4 +1,5 @@
 import { isIsoCalendarDate } from './journey.ts';
+import { calculateTrackDistance, type TrackingSession } from './tracking.ts';
 
 export const ITINERARY_ITEM_KINDS = [
   'stop',
@@ -23,6 +24,69 @@ export interface JourneyDay {
   updatedAt: string;
 }
 
+export interface TimelineOrderEntry {
+  position: number;
+  timeMinutes?: number;
+}
+
+export function mergeTimelineEntries<T extends TimelineOrderEntry, U extends TimelineOrderEntry>(
+  places: readonly T[],
+  activities: readonly U[],
+): Array<T | U> {
+  const result: Array<T | U> = [];
+  let placeIndex = 0;
+  let activityIndex = 0;
+  while (placeIndex < places.length || activityIndex < activities.length) {
+    const place = places[placeIndex];
+    const activity = activities[activityIndex];
+    if (!place) {
+      result.push(activity!);
+      activityIndex += 1;
+    } else if (!activity) {
+      result.push(place);
+      placeIndex += 1;
+    } else {
+      const byTime = place.timeMinutes !== undefined && activity.timeMinutes !== undefined
+        ? place.timeMinutes - activity.timeMinutes
+        : 0;
+      const takePlace = byTime < 0 || (byTime === 0 && place.position <= activity.position);
+      result.push(takePlace ? place : activity);
+      if (takePlace) placeIndex += 1;
+      else activityIndex += 1;
+    }
+  }
+  return result;
+}
+
+export function addCalendarDays(value: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match || !isIsoCalendarDate(value) || !Number.isInteger(days)) return value;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  date.setUTCFullYear(Number(match[1]));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function journeyScheduleStartDate(days: readonly JourneyDay[], configuredStartDate?: string): string | undefined {
+  if (configuredStartDate && isIsoCalendarDate(configuredStartDate)) return configuredStartDate;
+  const firstDay = [...days].sort((a, b) => a.dayNumber - b.dayNumber || a.travelDate.localeCompare(b.travelDate))[0];
+  return firstDay ? addCalendarDays(firstDay.travelDate, 1 - firstDay.dayNumber) : undefined;
+}
+
+export function journeyDaysForDisplay(days: readonly JourneyDay[], configuredStartDate?: string): JourneyDay[] {
+  const startDate = journeyScheduleStartDate(days, configuredStartDate);
+  if (!startDate) return [...days].sort((a, b) => a.dayNumber - b.dayNumber);
+  return days
+    .map((day) => ({ ...day, travelDate: addCalendarDays(startDate, day.dayNumber - 1) }))
+    .sort((a, b) => a.dayNumber - b.dayNumber || a.travelDate.localeCompare(b.travelDate));
+}
+
+export function nextJourneyDayDefaults(days: readonly JourneyDay[], configuredStartDate: string | undefined, fallbackDate: string): { dayNumber: number; travelDate: string } {
+  const dayNumber = days.reduce((max, day) => Math.max(max, day.dayNumber), 0) + 1;
+  const startDate = journeyScheduleStartDate(days, configuredStartDate) ?? fallbackDate;
+  return { dayNumber, travelDate: addCalendarDays(startDate, dayNumber - 1) };
+}
+
 export interface JourneyDayDraftInput {
   dayNumber: string;
   travelDate: string;
@@ -37,6 +101,48 @@ export interface JourneyDayDraftInput {
 export type JourneyDayStopStatus = 'pending' | 'ongoing' | 'completed';
 export interface JourneyDayStop { id: string; journeyDayId: string; position: number; placeName: string; notes?: string; status: JourneyDayStopStatus; isDetour: boolean; arrivedAt?: string; departedAt?: string; arrivedLatitude?: number; arrivedLongitude?: number; completedLatitude?: number; completedLongitude?: number; createdAt: string; updatedAt: string }
 export interface JourneyDayStopDraftInput { id?: string; placeName: string; isDetour?: boolean }
+
+export function placeLegMetrics(
+  previous: Pick<JourneyDayStop, 'departedAt'>,
+  next: Pick<JourneyDayStop, 'arrivedAt'>,
+  sessions: readonly TrackingSession[],
+  dayId: string,
+): { kilometers?: number; seconds?: number } | undefined {
+  const start = Date.parse(previous.departedAt ?? '');
+  const end = Date.parse(next.arrivedAt ?? '');
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined;
+  const seconds = end > start ? (end - start) / 1000 : undefined;
+  let distanceMeters = 0;
+  let hasGpsDistance = false;
+  for (const session of sessions) {
+    if (session.journeyDayId && session.journeyDayId !== dayId) continue;
+    const points = session.points.filter((point) => {
+      const recordedAt = Date.parse(point.recordedAt);
+      return recordedAt >= start && recordedAt <= end;
+    });
+    const segmentCounts = new Map<number, number>();
+    for (const point of points) {
+      const segment = point.segmentNumber ?? 0;
+      segmentCounts.set(segment, (segmentCounts.get(segment) ?? 0) + 1);
+    }
+    if ([...segmentCounts.values()].some((count) => count > 1)) {
+      hasGpsDistance = true;
+      distanceMeters += calculateTrackDistance(points);
+    }
+  }
+  if (seconds === undefined && !hasGpsDistance) return undefined;
+  return { ...(hasGpsDistance ? { kilometers: distanceMeters / 1000 } : {}), ...(seconds !== undefined ? { seconds } : {}) };
+}
+
+export function stopNextActionAnchor(stops: readonly JourneyDayStop[]): JourneyDayStop | undefined {
+  const ongoingIndex = stops.findIndex((stop) => stop.status === 'ongoing');
+  if (ongoingIndex < 0) return undefined;
+  let anchor = stops[ongoingIndex]!;
+  for (let index = ongoingIndex + 1; index < stops.length && stops[index]?.isDetour; index += 1) {
+    anchor = stops[index]!;
+  }
+  return anchor;
+}
 
 export interface ValidatedJourneyDayInput {
   dayNumber: number;

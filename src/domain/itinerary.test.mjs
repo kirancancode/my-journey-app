@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateItineraryItem, validateJourneyDay } from './itinerary.ts';
+import { journeyDaysForDisplay, mergeTimelineEntries, nextJourneyDayDefaults, placeLegMetrics, stopNextActionAnchor, validateItineraryItem, validateJourneyDay } from './itinerary.ts';
 
 test('validates and normalizes journey day details', () => {
   const result = validateJourneyDay({
@@ -19,6 +19,7 @@ test('validates and normalizes journey day details', () => {
     startDestination: 'Jaipur',
     endDestination: 'Udaipur',
     plannedKilometers: 250.5,
+    stops: [],
   });
 });
 
@@ -29,6 +30,78 @@ test('rejects invalid day number/date, excessive destination, and negative dista
     startDestination: 'A'.repeat(161),
     plannedKilometers: '-1',
     actualKilometers: 'Infinity',
+  });
+
+  test('assigns the next day number and date and rebases displayed dates from the journey start', () => {
+    const days = [
+      { id: 'day-1', journeyId: 'jrn-1', dayNumber: 1, travelDate: '2028-02-28', createdAt: '', updatedAt: '' },
+      { id: 'day-2', journeyId: 'jrn-1', dayNumber: 2, travelDate: '2028-02-29', createdAt: '', updatedAt: '' },
+    ];
+
+    assert.deepEqual(nextJourneyDayDefaults(days, '2028-03-01', '2028-04-01'), {
+      dayNumber: 3,
+      travelDate: '2028-03-03',
+    });
+    assert.deepEqual(journeyDaysForDisplay(days, '2028-03-01').map((day) => day.travelDate), [
+      '2028-03-01',
+      '2028-03-02',
+    ]);
+  });
+
+  test('derives the schedule start from the earliest numbered day when no start date is configured', () => {
+    const days = [{ id: 'day-2', journeyId: 'jrn-1', dayNumber: 2, travelDate: '2028-02-29', createdAt: '', updatedAt: '' }];
+    assert.deepEqual(nextJourneyDayDefaults(days, undefined, '2028-04-01'), {
+      dayNumber: 3,
+      travelDate: '2028-03-01',
+    });
+
+    test('interleaves timed activities with ordered places and keeps order when times are missing', () => {
+      const ordered = mergeTimelineEntries(
+        [{ kind: 'place', position: 0, timeMinutes: 9 * 60 }, { kind: 'place', position: 1 }],
+        [{ kind: 'activity', position: 0, timeMinutes: 10 * 60 }],
+      );
+      assert.deepEqual(ordered.map((entry) => entry.kind), ['place', 'activity', 'place']);
+
+      const untimed = mergeTimelineEntries(
+        [{ kind: 'place', position: 0 }, { kind: 'place', position: 1 }],
+        [{ kind: 'activity', position: 0 }, { kind: 'activity', position: 1 }],
+      );
+      assert.deepEqual(untimed.map((entry) => `${entry.kind}:${entry.position}`), [
+        'place:0', 'activity:0', 'place:1', 'activity:1',
+      ]);
+    });
+
+    test('shows the add-next anchor only for an ongoing place and after its queued detours', () => {
+      const stop = (id, status, isDetour = false) => ({ id, journeyDayId: 'day-1', position: 0, placeName: id, status, isDetour, createdAt: '', updatedAt: '' });
+      assert.equal(stopNextActionAnchor([stop('planned', 'pending')]), undefined);
+      assert.equal(stopNextActionAnchor([stop('current', 'ongoing'), stop('detour-1', 'pending', true), stop('detour-2', 'pending', true), stop('planned', 'pending')])?.id, 'detour-2');
+      assert.equal(stopNextActionAnchor([stop('current', 'ongoing'), stop('planned', 'pending')])?.id, 'current');
+    });
+
+    test('computes GPS distance and departure-to-arrival duration only from available data', () => {
+      const previous = { departedAt: '2028-04-02T10:00:00.000Z' };
+      const next = { arrivedAt: '2028-04-02T10:10:00.000Z' };
+      const trackPoint = (id, recordedAt, longitude, segmentNumber = 0) => ({
+        id, sessionId: 'session-1', sequenceNumber: Number(id), segmentNumber, recordedAt,
+        latitude: 0, longitude,
+      });
+      const session = {
+        id: 'session-1', journeyId: 'journey-1', journeyDayId: 'day-1', state: 'stopped',
+        startedAt: previous.departedAt, endedAt: next.arrivedAt, pausedDurationSeconds: 0,
+        points: [
+          trackPoint('1', '2028-04-02T10:01:00.000Z', 0),
+          trackPoint('2', '2028-04-02T10:09:00.000Z', 0.01),
+        ],
+      };
+      const metrics = placeLegMetrics(previous, next, [session], 'day-1');
+      assert.equal(metrics.seconds, 600);
+      assert.ok(metrics.kilometers > 1 && metrics.kilometers < 1.2);
+
+      const timeOnly = placeLegMetrics(previous, next, [{ ...session, points: [session.points[0]] }], 'day-1');
+      assert.deepEqual(timeOnly, { seconds: 600 });
+      assert.equal(placeLegMetrics({}, next, [session], 'day-1'), undefined);
+      assert.equal(placeLegMetrics(previous, next, [{ ...session, journeyDayId: 'other-day' }], 'day-1')?.kilometers, undefined);
+    });
   });
 
   assert.equal(result.value, undefined);
