@@ -16,6 +16,7 @@
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.CAMERA",
         "android.permission.POST_NOTIFICATIONS"
       ],
       "package": "com.anonymous.myjourneyapp"
@@ -35,7 +36,15 @@
           "isAndroidForegroundServiceEnabled": true
         }
       ],
-      "expo-sqlite"
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "MyJourney uses your camera to capture bill receipts.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-sqlite",
+      "@react-native-community/datetimepicker"
     ]
   }
 }

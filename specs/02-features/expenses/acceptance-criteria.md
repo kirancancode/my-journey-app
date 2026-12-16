@@ -1,6 +1,6 @@
 # Expenses — acceptance criteria
 
-**Status:** Expense core implemented; automated checks pass, physical-device acceptance is NOT TESTED. Receipt association AC-EXP-010 awaits media integration.
+**Status:** Expense core implemented; automated checks pass, physical-device camera acceptance is NOT TESTED.
 
 - **AC-EXP-001:** Given the device is offline, when a valid expense is saved, then it remains after reload under the selected journey/day.
 - **AC-EXP-002:** Given expenses use multiple currencies, when totals are shown, then amounts remain separated by currency.
@@ -12,3 +12,4 @@
 - **AC-EXP-008:** Given an expense references a day from another journey, when written, then the database rejects it.
 - **AC-EXP-009:** Given a populated v4 database, when v5 migration runs, then all journey, itinerary, and vehicle records remain unchanged.
 - **AC-EXP-010:** Given receipt media is unavailable, when an expense is viewed, then the expense remains usable and receipt absence is handled gracefully.
+- **AC-EXP-011:** Given a cost on a place, when Capture receipt is tapped, then the camera opens; a captured image is linked and previewable, while canceling leaves the existing receipt unchanged.

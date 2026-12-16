@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -26,14 +28,32 @@ interface Props {
 
 export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }: Props) {
   const editing = Boolean(initialJourney);
-  const [title, setTitle] = useState(initialJourney?.title ?? '');
-  const [mode, setMode] = useState<TravelMode | ''>(initialJourney?.mode ?? '');
-  const [description, setDescription] = useState(initialJourney?.description ?? '');
-  const [plannedStartDate, setPlannedStartDate] = useState(initialJourney?.plannedStartDate ?? localCalendarDate());
-  const [plannedStartTime, setPlannedStartTime] = useState(initialJourney?.plannedStartTime ?? localClockTime());
+  const initialValues = useRef<{
+    title: string;
+    mode: TravelMode | '';
+    description: string;
+    plannedStartDate: string;
+    plannedStartTime: string;
+  }>({
+    title: initialJourney?.title ?? '',
+    mode: initialJourney?.mode ?? '',
+    description: initialJourney?.description ?? '',
+    plannedStartDate: initialJourney?.plannedStartDate ?? localCalendarDate(),
+    plannedStartTime: initialJourney?.plannedStartTime ?? localClockTime(),
+  });
+  const [title, setTitle] = useState(initialValues.current.title);
+  const [mode, setMode] = useState<TravelMode | ''>(initialValues.current.mode);
+  const [description, setDescription] = useState(initialValues.current.description);
+  const [plannedStartDate, setPlannedStartDate] = useState(initialValues.current.plannedStartDate);
+  const [plannedStartTime, setPlannedStartTime] = useState(initialValues.current.plannedStartTime);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const hasUnsavedChanges = title !== initialValues.current.title
+    || mode !== initialValues.current.mode
+    || description !== initialValues.current.description
+    || plannedStartDate !== initialValues.current.plannedStartDate
+    || plannedStartTime !== initialValues.current.plannedStartTime;
 
   const submit = async () => {
     if (saving) return;
@@ -54,8 +74,33 @@ export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }:
       setFormError('This journey is no longer available. Return to the list and open it again.');
       return;
     }
+    if (result.kind === 'read-only') {
+      setFormError('Archived journeys are read-only. Return to the journey list.');
+      return;
+    }
     setFormError('We could not save this journey on your device. Your details are still here. Please try again.');
   };
+
+  const requestLeave = () => {
+    if (saving) return;
+    if (!hasUnsavedChanges) {
+      onBack();
+      return;
+    }
+    Alert.alert('Unsaved changes', 'Save your changes before leaving this screen?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onBack },
+      { text: editing ? 'Save changes' : 'Save journey', onPress: () => { void submit(); } },
+    ]);
+  };
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      requestLeave();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [requestLeave]);
 
   const clearFieldError = (field: string) => {
     setFieldErrors((current) => {
@@ -72,7 +117,9 @@ export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }:
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
-        
+        <Pressable accessibilityRole="button" disabled={saving} onPress={requestLeave} style={styles.backButton}>
+          <Text style={styles.backText}>‹ Back</Text>
+        </Pressable>
 
         <Text style={styles.eyebrow}>{editing ? 'UPDATE YOUR DETAILS' : 'A NEW ADVENTURE'}</Text>
         <Text style={styles.heading}>{editing ? 'Edit journey' : 'Start your journey'}</Text>

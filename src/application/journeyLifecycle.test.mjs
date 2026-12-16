@@ -26,7 +26,7 @@ test('rejects invalid transition before calling the repository', async () => {
     },
   };
 
-  const result = await transitionJourney(repository, 'jrn_1', 'completed', 'ongoing');
+  const result = await transitionJourney(repository, 'jrn_1', 'archived', 'ongoing');
 
   assert.deepEqual(result, { ok: false, kind: 'invalid-transition' });
   assert.equal(writes, 0);

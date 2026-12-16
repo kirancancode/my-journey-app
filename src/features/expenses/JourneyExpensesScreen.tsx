@@ -9,7 +9,7 @@ import type { JourneyDay } from '../../domain/itinerary';
 import type { ExpenseRepository } from '../../infrastructure/sqlite/SQLiteExpenseRepository';
 import type { ItineraryRepository } from '../../infrastructure/sqlite/SQLiteItineraryRepository';
 import type { MediaRepository } from '../../infrastructure/sqlite/SQLiteMediaRepository';
-import { mediaAssetFromSelection, pickReceiptFile } from '../../application/mediaFiles.ts';
+import { captureReceipt, mediaAssetFromSelection } from '../../application/mediaFiles.ts';
 import { COLORS } from '../journeys/journeyStyles';
 
 interface Props { journey: JourneySummary; repository: ExpenseRepository; itinerary: ItineraryRepository; media: MediaRepository; onBack: () => void }
@@ -62,11 +62,11 @@ export function JourneyExpensesScreen({ journey, repository, itinerary, media, o
   const attachReceipt = async (expense: Expense) => {
     setError('');
     try {
-      const selected = await pickReceiptFile();
+      const selected = await captureReceipt();
       if (!selected) return;
       await media.save(mediaAssetFromSelection({ journeyId: journey.id, selected, mediaType: 'receipt', expenseId: expense.id }));
       await load();
-    } catch { setError('Receipt could not be attached. The source file was not changed.'); }
+    } catch { setError('Receipt could not be captured. Check camera permission and try again.'); }
   };
   const removeReceipt = async (expense: Expense) => {
     if (!expense.receiptMediaId) return;
@@ -92,7 +92,7 @@ export function JourneyExpensesScreen({ journey, repository, itinerary, media, o
       {expenses.map((expense) => <View key={expense.id} style={styles.expenseCard}>
         <View style={styles.expenseTop}><View style={{ flex: 1 }}><Text style={styles.expenseTitle}>{CATEGORY_NAMES[expense.category]}</Text><Text style={styles.body}>{expense.spentOn}{expense.journeyDayId ? ` · ${days.find((day) => day.id === expense.journeyDayId)?.dayNumber ? `Day ${days.find((day) => day.id === expense.journeyDayId)?.dayNumber}` : 'Travel day'}` : ''}</Text></View><Text style={styles.expenseAmount}>{formatMinorAmount(expense.amountMinor, expense.currencyCode)} {expense.currencyCode}</Text></View>
         {expense.notes ? <Text style={styles.body}>{expense.notes}</Text> : null}{expense.receiptMediaId ? <Text style={styles.body}>Receipt attached</Text> : null}
-        {!readOnly ? <View style={styles.inline}><Pressable onPress={() => { setError(''); setFormExpense(expense); }}><Text style={styles.link}>Edit</Text></Pressable><Pressable onPress={() => removeExpense(expense)}><Text style={styles.delete}>Delete</Text></Pressable>{expense.receiptMediaId ? <Pressable onPress={() => void removeReceipt(expense)}><Text style={styles.delete}>Remove receipt</Text></Pressable> : <Pressable onPress={() => void attachReceipt(expense)}><Text style={styles.link}>Attach receipt</Text></Pressable>}</View> : null}
+        {!readOnly ? <View style={styles.inline}><Pressable onPress={() => { setError(''); setFormExpense(expense); }}><Text style={styles.link}>Edit</Text></Pressable><Pressable onPress={() => removeExpense(expense)}><Text style={styles.delete}>Delete</Text></Pressable>{expense.receiptMediaId ? <Pressable onPress={() => void removeReceipt(expense)}><Text style={styles.delete}>Remove receipt</Text></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="Capture receipt" onPress={() => void attachReceipt(expense)}><Text style={styles.link}>📷 Capture receipt</Text></Pressable>}</View> : null}
       </View>)}
     </>}
   </ScrollView>

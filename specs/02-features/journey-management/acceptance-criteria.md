@@ -9,7 +9,7 @@
 
 AC-JRN-004 is derived from FR-JRN-008/NFR-JRN-004 and is included in the feature validation scope.
 
-- **AC-JRN-010 — Ordered status groups:** Given journeys exist in several lifecycle states, when the list opens, then visible sections appear in Planned, Completed, Ongoing, Drafts, Archived order, with empty sections hidden.
+- **AC-JRN-010 — Counted status groups:** Given journeys exist, when the list opens, then Ongoing, Planned, and Completed sections appear with counts; Drafts and Archived appear when non-empty.
 - **AC-JRN-011 — Compact journey summary:** Given a journey is listed, then its card shows name, date/date range, kilometers, tracked time, lifecycle status, and the associated vehicle mode icon; unavailable totals display an em dash.
 - **AC-JRN-012 — Journey details hub:** Given a listed journey, when the user taps its card, then its details hub opens and offers the existing advanced journey actions.
 - **AC-JRN-013 — Hierarchical return navigation:** Given a journey tool is open, when the user uses Android system Back, then Journey Details opens; from details, Back returns to the list.
@@ -17,3 +17,6 @@ AC-JRN-004 is derived from FR-JRN-008/NFR-JRN-004 and is included in the feature
 - **AC-JRN-015 — Calendar date selection:** Given the user is creating or editing a journey, when they open the planned-start calendar and select a day, then the field shows that local calendar date as `YYYY-MM-DD` and it is saved with the journey.
 - **AC-JRN-017 — Calendar navigation and timezone safety:** Given the calendar is open, when the user changes months or selects a day, then month lengths/leap years are represented correctly and the selected date does not shift across timezones.
 - **AC-JRN-018 — Current date and time persistence:** Given a journey is created or edited, when the shared calendar/time selector opens, then it defaults to the current local date and time and saves both selected values without a timezone shift.
+- **AC-JRN-019 — Date-derived incomplete status:** Given an uncompleted journey's start date is in the future, then it appears as Planned; on or after its start date it appears as Ongoing unless a place is already ongoing.
+- **AC-JRN-020 — Reversible completion:** Given a journey is Completed, when the user reopens it, then it is incomplete and is shown as Planned or Ongoing according to its start date and active place.
+- **AC-JRN-021 — No automatic completion:** Given an uncompleted journey's final itinerary date passes, then it remains incomplete until the user explicitly marks it Completed.

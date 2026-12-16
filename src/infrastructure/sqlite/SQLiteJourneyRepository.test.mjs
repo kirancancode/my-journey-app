@@ -22,7 +22,7 @@ test('inserts journey fields as bound parameters', async () => {
     plannedStartDate: '2027-01-15',
   });
 
-  assert.match(statement, /VALUES \(\?, \?, \?, \?, \?, \?, \?\)/);
+  assert.match(statement, /VALUES \(\?, \?, \?, \?, \?, \?, \?, \?\)/);
   assert.equal(statement.includes("A trip with 'quotes'"), false);
   assert.deepEqual(parameters, [
     'jrn_123',
@@ -32,6 +32,7 @@ test('inserts journey fields as bound parameters', async () => {
     'draft',
     '2026-12-10T10:30:00.000Z',
     '2027-01-15',
+    null,
   ]);
 });
 
@@ -55,7 +56,7 @@ test('lists summaries in deterministic creation order and maps optional values',
 
   const journeys = await repository.list();
 
-  assert.match(statement, /ORDER BY created_at DESC, id DESC/);
+  assert.match(statement, /ORDER BY j\.created_at DESC, j\.id DESC/);
   assert.deepEqual(journeys, [{
     id: 'jrn_456',
     title: 'Walkabout',
@@ -87,13 +88,13 @@ test('loads one journey by its bound identifier', async () => {
 
   const journey = await repository.getById('jrn_789');
 
-  assert.match(statement, /WHERE id = \?/);
+  assert.match(statement, /WHERE j\.id = \?/);
   assert.deepEqual(parameters, ['jrn_789']);
   assert.equal(journey?.description, 'Greenway');
   assert.equal(journey?.plannedStartDate, '2027-04-01');
 });
 
-test('updates only editable Draft fields and reports whether the row changed', async () => {
+test('updates non-archived journey details without changing lifecycle metadata', async () => {
   let statement;
   let parameters;
   const database = {
@@ -105,22 +106,22 @@ test('updates only editable Draft fields and reports whether the row changed', a
   };
   const repository = new SQLiteJourneyRepository(database);
 
-  const updated = await repository.updateDraft('jrn_789', {
+  const updated = await repository.updateDetails('jrn_789', 'ongoing', {
     title: 'Forest route revised',
     mode: 'walking',
     description: 'New path',
     plannedStartDate: '2027-04-02',
   });
 
-  assert.match(statement, /WHERE id = \? AND lifecycle = 'draft'/);
+  assert.match(statement, /WHERE id = \? AND lifecycle = \? AND lifecycle <> 'archived'/);
   assert.match(statement, /SET title = \?, mode = \?, description = \?, planned_start_date = \?/);
   const updatedColumns = statement.match(/SET([\s\S]*?)WHERE/)?.[1] ?? '';
   assert.doesNotMatch(updatedColumns, /\b(created_at|lifecycle|id)\s*=/);
-  assert.deepEqual(parameters, ['Forest route revised', 'walking', 'New path', '2027-04-02', 'jrn_789']);
+  assert.deepEqual(parameters, ['Forest route revised', 'walking', 'New path', '2027-04-02', null, 'jrn_789', 'ongoing']);
   assert.equal(updated, true);
 
   database.runAsync = async () => ({ changes: 0 });
-  assert.equal(await repository.updateDraft('jrn_missing', {
+  assert.equal(await repository.updateDetails('jrn_missing', 'planned', {
     title: 'Trip',
     mode: 'car',
   }), false);

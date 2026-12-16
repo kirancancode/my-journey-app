@@ -33,6 +33,7 @@ export interface JourneySummary {
   mode: TravelMode;
   description?: string;
   lifecycle: JourneyLifecycle;
+  displayLifecycle?: JourneyLifecycle;
   createdAt: string;
   plannedStartDate?: string;
   plannedStartTime?: string;
@@ -52,9 +53,9 @@ export type JourneyValidationErrors = Partial<
 
 const ALLOWED_LIFECYCLE_TRANSITIONS: Record<JourneyLifecycle, readonly JourneyLifecycle[]> = {
   draft: ['planned', 'ongoing', 'archived'],
-  planned: ['ongoing', 'archived'],
+  planned: ['ongoing', 'completed', 'archived'],
   ongoing: ['completed', 'archived'],
-  completed: ['archived'],
+  completed: ['ongoing', 'archived'],
   archived: [],
 };
 

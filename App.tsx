@@ -12,7 +12,9 @@ import {
 } from 'react-native';
 import type { JourneyRepository } from './src/application/journeys';
 import { createJourney, deleteJourney, duplicateJourney, transitionJourney, updateJourney } from './src/application/journeys';
+import { journeySectionLifecycle } from './src/application/journeySections';
 import type { JourneyDraftInput, JourneyLifecycle, JourneySummary } from './src/domain/journey';
+import { localCalendarDate } from './src/domain/dates';
 import { JourneyFormScreen } from './src/features/journeys/JourneyFormScreen';
 import { JourneyListScreen } from './src/features/journeys/JourneyListScreen';
 import { JourneyDetailsScreen } from './src/features/journeys/JourneyDetailsScreen';
@@ -84,11 +86,19 @@ export default function App() {
     setScreen('create');
   };
 
+  const loadJourneyPresentation = async (journey: JourneySummary) => {
+    if (!itineraryRepository) return journey;
+    const days = await itineraryRepository.listDays(journey.id);
+    const stops = await Promise.all(days.map((day) => itineraryRepository.listStops(day.id)));
+    const hasOngoingPlace = stops.some((dayStops) => dayStops.some((stop) => stop.status === 'ongoing'));
+    return { ...journey, displayLifecycle: journeySectionLifecycle(journey, hasOngoingPlace, localCalendarDate()) };
+  };
+
   const returnFromJourneyTool = async () => {
     if (selectedJourney && screen !== 'details' && repository) {
       try {
         const current = await repository.getById(selectedJourney.id);
-        if (current) setSelectedJourney(current);
+        if (current) setSelectedJourney(await loadJourneyPresentation(current));
       } catch { /* Keep the last loaded details available when a refresh fails. */ }
       setScreen('details');
     } else {
@@ -99,7 +109,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (screen === 'list') return;
+    if (screen === 'list' || screen === 'create' || screen === 'edit') return;
     if (screen === 'itinerary') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (selectedJourney && screen !== 'details') void returnFromJourneyTool();
@@ -146,7 +156,7 @@ export default function App() {
     if (!repository) return Promise.resolve({ ok: false, kind: 'persistence' } as const);
     if (screen === 'edit') {
       if (!selectedJourney) return Promise.resolve({ ok: false, kind: 'not-found' } as const);
-      return updateJourney(repository, selectedJourney.id, input);
+      return updateJourney(repository, selectedJourney.id, selectedJourney.lifecycle, input);
     }
     return createJourney(repository, input);
   };
@@ -160,6 +170,10 @@ export default function App() {
         setListNotice('This journey is no longer available. The list has not been changed.');
         return;
       }
+      if (currentJourney.lifecycle === 'archived') {
+        setListNotice('Archived journeys are read-only.');
+        return;
+      }
       setSelectedJourney(currentJourney);
       setScreen('edit');
     } catch {
@@ -170,7 +184,7 @@ export default function App() {
   const returnToListAfterSave = () => {
     setRefreshKey((value) => value + 1);
     if (screen === 'edit' && selectedJourney) {
-      void repository?.getById(selectedJourney.id).then((journey) => { if (journey) setSelectedJourney(journey); setScreen('details'); });
+      void repository?.getById(selectedJourney.id).then(async (journey) => { if (journey) setSelectedJourney(await loadJourneyPresentation(journey)); setScreen('details'); });
     } else { setSelectedJourney(null); setScreen('list'); }
   };
 
@@ -179,7 +193,7 @@ export default function App() {
     try {
       const current = await repository.getById(journey.id);
       if (!current) { setListNotice('This journey is no longer available. Refresh the list and try again.'); return; }
-      setSelectedJourney(current);
+      setSelectedJourney(await loadJourneyPresentation(current));
       setScreen(destination);
     } catch { setListNotice('This journey could not be opened. Please try again.'); }
   };
@@ -187,7 +201,7 @@ export default function App() {
   const refreshJourneyDetails = async () => {
     if (!selectedJourney || !repository) return;
     const current = await repository.getById(selectedJourney.id);
-    if (current) setSelectedJourney(current);
+    if (current) setSelectedJourney(await loadJourneyPresentation(current));
     setRefreshKey((value) => value + 1);
   };
 
@@ -325,6 +339,7 @@ export default function App() {
         />
       ) : (
         <JourneyListScreen
+          itineraryRepository={itineraryRepository!}
           listNotice={listNotice}
           onOpenDetails={(journey) => void openJourneySection(journey, 'details')}
           refreshKey={refreshKey}

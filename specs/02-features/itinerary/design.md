@@ -1,10 +1,10 @@
 # Itinerary — design
 
-**Status:** Approved implementation design, version 1.0
+**Status:** Implemented; physical-device acceptance remains pending.
 
 ## User flow
 
-Journey card ? Itinerary ? add/edit day ? day card with ordered schedule ? add/edit item. The itinerary screen has a back path. Create/edit forms validate before saving and retain values after errors. Delete actions require confirmation; deleting a day also states that its items will be removed. Archived journeys show the same data without mutation controls.
+Journey card ? Itinerary ? add/edit day ? day card with a unified place/activity timeline ? add/edit item. New days receive the next day number and date by default. Displayed day dates follow the journey start date by day-number offset, without rewriting stored dates. The itinerary header shows the total day count. Archived journeys show the same data without mutation controls.
 
 ## Version 3 schema
 
@@ -14,16 +14,16 @@ Journey card ? Itinerary ? add/edit day ? day card with ordered schedule ? add/e
 
 ## Interfaces
 
-`ItineraryRepository` provides ordered day/item lists, create/update/delete, and next position. Application use cases validate fields, forbid edits for Archived journeys, and distinguish not-found, duplicate/conflict, validation, and persistence errors. SQLite enforces foreign keys and uniqueness. All SQL values are bound.
+`ItineraryRepository` provides ordered day/place/item lists, create/update/delete, progress updates, and next position. Application use cases validate fields, forbid edits for Archived journeys, and distinguish not-found, duplicate/conflict, validation, and persistence errors. SQLite enforces foreign keys and uniqueness. All SQL values are bound.
 
 ## UI components
 
-`JourneyItineraryScreen` loads a journey's days and each day's items. `JourneyDayForm` and `ItineraryItemForm` use plain text/date/time inputs with field errors. Day cards summarize destinations and kilometers; item rows show kind, title, place, and times. This slice uses a small number of days per journey and loads items per day for simplicity.
+`JourneyItineraryScreen` loads a journey's days, places, items, expenses, and GPS sessions. The unified timeline interleaves activities and places by available planned/recorded time while preserving each source order when time is missing. Add stop next appears only for an ongoing place, after queued detours. A detour uses the regular place detail operations and receives a DETOUR label only in the timeline. Consecutive places show GPS route distance and departure-to-arrival elapsed time only when available.
 
 ## Risks and assumptions
 
 - No timezone is attached to a date or time; times are local wall-clock values for the journey day.
 - Unique date/day-number constraints may surface as conflict errors; original rows must remain unchanged.
-- Distance is user-entered and is not reconciled with GPS until the tracking feature.
+- Planned/actual day distance remains user-entered; GPS leg metrics are independent recorded measurements.
 - Mileage, currency, expense, journal, and media data are separate features linked by journey/day IDs.
 

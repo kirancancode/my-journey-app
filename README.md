@@ -1,6 +1,6 @@
 # MyJourney
 
-**Plan. Ride. Explore. Remember.**
+**Plan. Travel. Explore. Remember.**
 
 MyJourney is an offline-first personal travel journal. SQLite on the device is the source of truth; portable backup and restore remain user-verifiable work.
 

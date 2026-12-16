@@ -16,6 +16,7 @@
 | TC-JED-010 | AC-JED-004/005 | Update use-case tests distinguish missing row from persistence failure and never insert a replacement. |
 | TC-JED-011 | AC-JED-002 | Repository test confirms update binds editable fields and does not set ID, creation timestamp, or lifecycle; zero changes returns false. |
 | TC-JED-012 | AC-JED-001/005 | Repository test confirms lookup uses a bound ID and maps saved optional fields. |
+| TC-JED-013 | AC-JED-007 | Change a journey field and use form Back or Android system Back; Cancel stays with edits, Discard leaves without writing, and Save leaves only when persistence succeeds. |
 
 ## Evidence
 

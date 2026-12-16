@@ -13,7 +13,7 @@ export interface JourneyRepository {
   delete(id: string): Promise<boolean>;
   list(): Promise<JourneySummary[]>;
   getById(id: string): Promise<JourneySummary | undefined>;
-  updateDraft(id: string, fields: ValidatedJourneyDraft): Promise<boolean>;
+  updateDetails(id: string, expectedLifecycle: JourneyLifecycle, fields: ValidatedJourneyDraft): Promise<boolean>;
   transitionLifecycle(
     id: string,
     expected: JourneyLifecycle,
@@ -30,6 +30,7 @@ export type UpdateJourneyResult =
   | { ok: true }
   | { ok: false; kind: 'validation'; errors: Record<string, string> }
   | { ok: false; kind: 'not-found' }
+  | { ok: false; kind: 'read-only' }
   | { ok: false; kind: 'persistence' };
 
 export type JourneyFormResult = CreateJourneyResult | UpdateJourneyResult;
@@ -106,15 +107,18 @@ export async function listJourneys(repository: JourneyRepository): Promise<Journ
 export async function updateJourney(
   repository: JourneyRepository,
   id: string,
+  expectedLifecycle: JourneyLifecycle,
   input: JourneyDraftInput,
 ): Promise<UpdateJourneyResult> {
+  if (expectedLifecycle === 'archived') return { ok: false, kind: 'read-only' };
+
   const validation = validateJourneyDraft(input);
   if (!validation.value) {
     return { ok: false, kind: 'validation', errors: validation.errors };
   }
 
   try {
-    const updated = await repository.updateDraft(id, validation.value);
+    const updated = await repository.updateDetails(id, expectedLifecycle, validation.value);
     return updated ? { ok: true } : { ok: false, kind: 'not-found' };
   } catch {
     return { ok: false, kind: 'persistence' };

@@ -1,6 +1,6 @@
 # Expenses — test cases
 
-**Status:** Expense/receipt flows implemented. Android receipt-provider and phone acceptance remain NOT TESTED.
+**Status:** Expense and camera-receipt flows implemented. Physical camera acceptance remains NOT TESTED.
 
 | Case | Criterion | Scenario |
 |---|---|---|
@@ -14,6 +14,7 @@
 | TC-EXP-008 | AC-EXP-008 | Attempt cross-journey day link at repository/database level. |
 | TC-EXP-009 | AC-EXP-009 | Migrate v4 fixture and compare parent tables. |
 | TC-EXP-010 | AC-EXP-010 | View expense when referenced media is unavailable. |
+| TC-EXP-011 | AC-EXP-011 | Capture a receipt from a place's cost card, verify it is linked and previewable, and verify canceling the camera leaves the expense unchanged. |
 
 
-Evidence: Expense domain and repository scenarios are covered by automated checks. Receipt selection/linking is implemented through the media picker; Android provider behavior and physical phone tests are NOT TESTED.
+Evidence: Expense domain and repository scenarios are covered by automated checks. Camera capture and physical phone tests are NOT TESTED.

@@ -12,11 +12,10 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 export interface ItineraryRepository {
   listDays(journeyId: string): Promise<JourneyDay[]>;
   listStops(journeyDayId: string): Promise<JourneyDayStop[]>;
-  updateStopProgress(journeyDayId: string, stopId: string, status: JourneyDayStopStatus, timestamp: string, coordinates?: { latitude: number; longitude: number }): Promise<boolean>;
+  updateStopProgress(journeyDayId: string, stopId: string, status: JourneyDayStopStatus, timestamp: string, coordinates?: { latitude: number; longitude: number }): Promise<'updated' | 'ongoing-conflict' | 'not-found'>;
   updateStopDetails(journeyDayId: string, stopId: string, notes: string, updatedAt: string): Promise<boolean>;
   updateStopContent(journeyDayId: string, stopId: string, placeName: string, notes: string, updatedAt: string): Promise<boolean>;
   updateStopPlaceName(journeyDayId: string, stopId: string, placeName: string, updatedAt: string): Promise<boolean>;
-  addDetour(journeyDayId: string, stop: JourneyDayStop): Promise<void>;
   addNextStop(journeyDayId: string, currentStopId: string, stop: JourneyDayStop): Promise<void>;
   deleteStop(journeyDayId: string, stopId: string): Promise<boolean>;
   createDay(day: JourneyDay, stops?: JourneyDayStop[]): Promise<void>;
@@ -84,21 +83,28 @@ export class SQLiteItineraryRepository implements ItineraryRepository {
     return rows.map((row) => ({ id: row.id, journeyDayId: row.journey_day_id, position: row.position, placeName: row.place_name, ...(row.notes ? { notes: row.notes } : {}), status: row.status, isDetour: row.stop_type === 'detour', ...(row.arrived_at ? { arrivedAt: row.arrived_at } : {}), ...(row.departed_at ? { departedAt: row.departed_at } : {}), ...(row.arrived_latitude != null ? { arrivedLatitude: row.arrived_latitude } : {}), ...(row.arrived_longitude != null ? { arrivedLongitude: row.arrived_longitude } : {}), ...(row.completed_latitude != null ? { completedLatitude: row.completed_latitude } : {}), ...(row.completed_longitude != null ? { completedLongitude: row.completed_longitude } : {}), createdAt: row.created_at, updatedAt: row.updated_at }));
   }
 
-  async updateStopProgress(journeyDayId: string, stopId: string, status: JourneyDayStopStatus, timestamp: string, coordinates?: { latitude: number; longitude: number }): Promise<boolean> {
+  async updateStopProgress(journeyDayId: string, stopId: string, status: JourneyDayStopStatus, timestamp: string, coordinates?: { latitude: number; longitude: number }): Promise<'updated' | 'ongoing-conflict' | 'not-found'> {
     let changed = false;
-    await this.database.withTransactionAsync(async () => {
+    let ongoingConflict = false;
+    await this.database.withExclusiveTransactionAsync(async (transaction) => {
       if (status === 'ongoing') {
-        const otherOngoing = await this.database.getFirstAsync<{ id: string }>("SELECT id FROM journey_day_stops WHERE journey_day_id = ? AND status = 'ongoing' AND id <> ? LIMIT 1;", journeyDayId, stopId);
-        if (otherOngoing) return;
+        const otherOngoing = await transaction.getFirstAsync<{ id: string }>(
+          "SELECT stop.id FROM journey_day_stops stop JOIN journey_days day ON day.id = stop.journey_day_id WHERE stop.status = 'ongoing' AND stop.id <> ? LIMIT 1;",
+          stopId,
+        );
+        if (otherOngoing) {
+          ongoingConflict = true;
+          return;
+        }
       }
       const result = status === 'ongoing'
-        ? await this.database.runAsync("UPDATE journey_day_stops SET status = 'ongoing', arrived_at = COALESCE(arrived_at, ?), arrived_latitude = COALESCE(arrived_latitude, ?), arrived_longitude = COALESCE(arrived_longitude, ?), departed_at = NULL, completed_latitude = NULL, completed_longitude = NULL, updated_at = ? WHERE id = ? AND journey_day_id = ?;", timestamp, coordinates?.latitude ?? null, coordinates?.longitude ?? null, timestamp, stopId, journeyDayId)
+        ? await transaction.runAsync("UPDATE journey_day_stops SET status = 'ongoing', arrived_at = COALESCE(arrived_at, ?), arrived_latitude = COALESCE(arrived_latitude, ?), arrived_longitude = COALESCE(arrived_longitude, ?), departed_at = NULL, completed_latitude = NULL, completed_longitude = NULL, updated_at = ? WHERE id = ? AND journey_day_id = ?;", timestamp, coordinates?.latitude ?? null, coordinates?.longitude ?? null, timestamp, stopId, journeyDayId)
         : status === 'completed'
-          ? await this.database.runAsync("UPDATE journey_day_stops SET status = 'completed', arrived_at = COALESCE(arrived_at, ?), departed_at = ?, completed_latitude = ?, completed_longitude = ?, updated_at = ? WHERE id = ? AND journey_day_id = ?;", timestamp, timestamp, coordinates?.latitude ?? null, coordinates?.longitude ?? null, timestamp, stopId, journeyDayId)
-          : await this.database.runAsync("UPDATE journey_day_stops SET status = 'pending', arrived_at = NULL, arrived_latitude = NULL, arrived_longitude = NULL, departed_at = NULL, completed_latitude = NULL, completed_longitude = NULL, updated_at = ? WHERE id = ? AND journey_day_id = ?;", timestamp, stopId, journeyDayId);
+          ? await transaction.runAsync("UPDATE journey_day_stops SET status = 'completed', arrived_at = COALESCE(arrived_at, ?), departed_at = ?, completed_latitude = ?, completed_longitude = ?, updated_at = ? WHERE id = ? AND journey_day_id = ?;", timestamp, timestamp, coordinates?.latitude ?? null, coordinates?.longitude ?? null, timestamp, stopId, journeyDayId)
+          : await transaction.runAsync("UPDATE journey_day_stops SET status = 'pending', arrived_at = NULL, arrived_latitude = NULL, arrived_longitude = NULL, departed_at = NULL, completed_latitude = NULL, completed_longitude = NULL, updated_at = ? WHERE id = ? AND journey_day_id = ?;", timestamp, stopId, journeyDayId);
       changed = result.changes === 1;
     });
-    return changed;
+    return changed ? 'updated' : ongoingConflict ? 'ongoing-conflict' : 'not-found';
   }
 
   async updateStopDetails(journeyDayId: string, stopId: string, notes: string, updatedAt: string): Promise<boolean> {
@@ -114,20 +120,6 @@ export class SQLiteItineraryRepository implements ItineraryRepository {
   async updateStopPlaceName(journeyDayId: string, stopId: string, placeName: string, updatedAt: string): Promise<boolean> {
     const result = await this.database.runAsync('UPDATE journey_day_stops SET place_name = ?, updated_at = ? WHERE id = ? AND journey_day_id = ?;', placeName.trim(), updatedAt, stopId, journeyDayId);
     return result.changes === 1;
-  }
-
-  async addDetour(journeyDayId: string, stop: JourneyDayStop): Promise<void> {
-    await this.database.withTransactionAsync(async () => {
-      const ongoing = await this.database.getFirstAsync<{ id: string }>("SELECT id FROM journey_day_stops WHERE journey_day_id = ? AND status = 'ongoing' LIMIT 1;", journeyDayId);
-      if (ongoing) throw new Error('Complete the current place before adding a detour.');
-      const lastCompleted = await this.database.getFirstAsync<{ position: number }>("SELECT MAX(position) AS position FROM journey_day_stops WHERE journey_day_id = ? AND status = 'completed';", journeyDayId);
-      const position = lastCompleted?.position == null ? -1 : lastCompleted.position;
-      const nextPosition = await this.nextStopPosition(journeyDayId);
-      const offset = nextPosition + 1;
-      await this.database.runAsync('UPDATE journey_day_stops SET position = position + ? WHERE journey_day_id = ? AND position > ?;', offset, journeyDayId, position);
-      await this.database.runAsync('UPDATE journey_day_stops SET position = position - ? + 1 WHERE journey_day_id = ? AND position > ?;', offset, journeyDayId, position + offset);
-      await this.insertStop({ ...stop, position: position + 1, isDetour: true, status: 'ongoing', arrivedAt: stop.arrivedAt ?? stop.createdAt });
-    });
   }
 
   async addNextStop(journeyDayId: string, currentStopId: string, stop: JourneyDayStop): Promise<void> {

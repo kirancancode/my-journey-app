@@ -4,8 +4,14 @@ All notable project changes are recorded here. The first entry records the SDD f
 
 ## Unreleased
 
+- Added counted Ongoing, Planned, and Completed sections with date/place-derived status, reversible completion, single-active-place enforcement, and incomplete journeys that never auto-complete from elapsed dates.
+- Auto-filled itinerary day numbers/dates, rebased displayed day dates after journey-start edits, showed total itinerary days, merged activities and places into one timeline, and added available GPS leg distance/time.
+- Unified detour behavior with planned places, restricted Add stop next to ongoing-place groups after queued detours, and limited detour labeling to timeline entries.
+- Enabled editing for all non-Archived journeys and updated the journey-list caption to use “Travel” rather than “Ride”.
 
-
+- Added camera capture for bill receipts from a place's cost card, with permission messaging and existing media linking/preview preserved.
+- Replaced the custom Android date and time controls with native calendar and clock dialogs while preserving the custom picker on iOS and web.
+- Added Save, Discard, and Cancel confirmation when leaving a journey form with unsaved edits.
 - Added an offline calendar picker to the planned start date field, with month navigation, selectable dates, and a Clear date option. Manual date entry and local YYYY-MM-DD storage remain supported. TypeScript and Android bundle export pass; phone-side interaction is pending.
 - Replaced the action-heavy journey feed with ordered Planned, Completed, Ongoing, Drafts, and Archived sections, concise summary cards, and a Journey Details hub for advanced operations. Removed redundant top back controls and routed bottom/system Back through journey details. Manual Android UI validation is pending.
 

@@ -1,28 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { JourneyRepository } from '../../application/journeys';
+import { journeySectionLifecycle } from '../../application/journeySections';
 import type { JourneyLifecycle, JourneySummary } from '../../domain/journey';
+import { localCalendarDate } from '../../domain/dates';
+import type { ItineraryRepository } from '../../infrastructure/sqlite/SQLiteItineraryRepository';
 import { COLORS, MODE_LABELS } from './journeyStyles';
 
 interface Props {
   repository: JourneyRepository;
+  itineraryRepository: ItineraryRepository;
   refreshKey: number;
   onOpenDetails: (journey: JourneySummary) => void;
   listNotice?: string;
 }
 
 const SECTIONS: { lifecycle: JourneyLifecycle; label: string }[] = [
+  { lifecycle: 'ongoing', label: 'Ongoing' },
   { lifecycle: 'planned', label: 'Planned' },
   { lifecycle: 'completed', label: 'Completed' },
-  { lifecycle: 'ongoing', label: 'Ongoing' },
   { lifecycle: 'draft', label: 'Drafts' },
   { lifecycle: 'archived', label: 'Archived' },
 ];
 const MODE_ICONS: Record<string, string> = { motorcycle: '🏍️', car: '🚗', bicycle: '🚲', walking: '🚶', public_transportation: '🚌', other: '✦' };
 const STATUS_LABELS: Record<JourneyLifecycle, string> = { planned: 'Planned', completed: 'Completed', ongoing: 'Ongoing', draft: 'Draft', archived: 'Archived' };
 
-export function JourneyListScreen({ repository, refreshKey, onOpenDetails, listNotice }: Props) {
+export function JourneyListScreen({ repository, itineraryRepository, refreshKey, onOpenDetails, listNotice }: Props) {
   const [journeys, setJourneys] = useState<JourneySummary[]>([]);
+  const [displayLifecycles, setDisplayLifecycles] = useState<Record<string, JourneyLifecycle>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -31,22 +36,39 @@ export function JourneyListScreen({ repository, refreshKey, onOpenDetails, listN
     let active = true;
     setLoading(true);
     setLoadError(false);
-    repository.list().then((items) => { if (active) setJourneys(items); })
+    Promise.all([repository.list(), Promise.resolve(localCalendarDate())]).then(async ([items, today]) => {
+      const entries = await Promise.all(items.map(async (journey) => {
+        const days = await itineraryRepository.listDays(journey.id);
+        const stops = await Promise.all(days.map((day) => itineraryRepository.listStops(day.id)));
+        const hasOngoingPlace = stops.some((dayStops) => dayStops.some((stop) => stop.status === 'ongoing'));
+        return [journey.id, journeySectionLifecycle(journey, hasOngoingPlace, today)] as const;
+      }));
+      if (active) {
+        setJourneys(items);
+        setDisplayLifecycles(Object.fromEntries(entries));
+      }
+    })
       .catch(() => { if (active) setLoadError(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [repository, refreshKey, retry]);
+  }, [itineraryRepository, repository, refreshKey, retry]);
 
   const grouped = useMemo(() => {
     const byStatus = new Map<JourneyLifecycle, JourneySummary[]>();
-    for (const journey of journeys) byStatus.set(journey.lifecycle, [...(byStatus.get(journey.lifecycle) ?? []), journey]);
-    for (const items of byStatus.values()) items.sort((a, b) => {
-      const ad = a.journeyStartDate ?? a.plannedStartDate ?? a.createdAt;
-      const bd = b.journeyStartDate ?? b.plannedStartDate ?? b.createdAt;
-      return a.lifecycle === 'planned' ? ad.localeCompare(bd) : bd.localeCompare(ad);
-    });
-    return SECTIONS.map((section) => ({ ...section, items: byStatus.get(section.lifecycle) ?? [] })).filter((section) => section.items.length > 0);
-  }, [journeys]);
+    for (const journey of journeys) {
+      const lifecycle = displayLifecycles[journey.id] ?? journey.lifecycle;
+      byStatus.set(lifecycle, [...(byStatus.get(lifecycle) ?? []), journey]);
+    }
+    return SECTIONS.map((section) => {
+      const items = byStatus.get(section.lifecycle) ?? [];
+      items.sort((a, b) => {
+        const ad = a.journeyStartDate ?? a.plannedStartDate ?? a.createdAt;
+        const bd = b.journeyStartDate ?? b.plannedStartDate ?? b.createdAt;
+        return section.lifecycle === 'planned' ? ad.localeCompare(bd) : bd.localeCompare(ad);
+      });
+      return { ...section, items };
+    }).filter((section) => ['ongoing', 'planned', 'completed'].includes(section.lifecycle) || section.items.length > 0);
+  }, [displayLifecycles, journeys]);
 
   return <ScrollView contentContainerStyle={styles.screen}>
     <View style={styles.topline}><View><Text style={styles.eyebrow}>YOUR TRAVEL JOURNAL</Text><Text style={styles.heading}>Journeys</Text></View><View style={styles.mark}><Text style={styles.markText}>MJ</Text></View></View>
@@ -57,16 +79,21 @@ export function JourneyListScreen({ repository, refreshKey, onOpenDetails, listN
         <View style={styles.empty}><Text style={styles.emptyIcon}>↗</Text><Text style={styles.emptyTitle}>Your next story starts here</Text><Text style={styles.stateText}>Create a journey from the Add button below.</Text></View> :
         <>{grouped.map(({ lifecycle, label, items }) => <View key={lifecycle}>
           <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>{label}</Text><Text style={styles.count}>{items.length}</Text></View>
-          {items.map((journey) => <JourneyCard journey={journey} key={journey.id} onPress={() => onOpenDetails(journey)} />)}
+          {items.map((journey) => {
+            const displayLifecycle = displayLifecycles[journey.id] ?? journey.lifecycle;
+            const displayedJourney = { ...journey, displayLifecycle };
+            return <JourneyCard journey={displayedJourney} key={journey.id} onPress={() => onOpenDetails(displayedJourney)} />;
+          })}
         </View>)}</>}
-    <Text style={styles.footer}>PLAN  ·  RIDE  ·  EXPLORE  ·  REMEMBER</Text>
+    <Text style={styles.footer}>PLAN  ·  TRAVEL  ·  EXPLORE  ·  REMEMBER</Text>
   </ScrollView>;
 }
 
 function JourneyCard({ journey, onPress }: { journey: JourneySummary; onPress: () => void }) {
   const mode = journey.vehicleMode ?? journey.mode;
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${journey.title}, ${journey.lifecycle}, ${formatDateRange(journey)}, ${formatKilometers(journey.totalKilometers)}, ${formatDuration(journey.totalDurationSeconds)}`} onPress={onPress} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
-    <View style={styles.cardTop}><View style={styles.modeIcon}><Text style={styles.modeIconText}>{MODE_ICONS[mode] ?? '✦'}</Text></View><View style={styles.cardHeading}><Text numberOfLines={1} style={styles.cardTitle}>{journey.title}</Text><Text numberOfLines={1} style={styles.date}>{formatDateRange(journey)}</Text></View><View style={[styles.status, statusStyles[journey.lifecycle]]}><Text style={[styles.statusText, statusTextStyles[journey.lifecycle]]}>{STATUS_LABELS[journey.lifecycle]}</Text></View></View>
+  const displayLifecycle = journey.displayLifecycle ?? journey.lifecycle;
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${journey.title}, ${displayLifecycle}, ${formatDateRange(journey)}, ${formatKilometers(journey.totalKilometers)}, ${formatDuration(journey.totalDurationSeconds)}`} onPress={onPress} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
+    <View style={styles.cardTop}><View style={styles.modeIcon}><Text style={styles.modeIconText}>{MODE_ICONS[mode] ?? '✦'}</Text></View><View style={styles.cardHeading}><Text numberOfLines={1} style={styles.cardTitle}>{journey.title}</Text><Text numberOfLines={1} style={styles.date}>{formatDateRange(journey)}</Text></View><View style={[styles.status, statusStyles[displayLifecycle]]}><Text style={[styles.statusText, statusTextStyles[displayLifecycle]]}>{STATUS_LABELS[displayLifecycle]}</Text></View></View>
     <View style={styles.metrics}><Metric icon="↔" value={formatKilometers(journey.totalKilometers)} label="distance"/><View style={styles.metricDivider}/><Metric icon="◷" value={formatDuration(journey.totalDurationSeconds)} label="travel time"/></View>
     {journey.vehicleName ? <Text style={styles.vehicle}>{MODE_LABELS[mode]} · {journey.vehicleName}</Text> : null}
   </Pressable>;

@@ -24,9 +24,10 @@ export function JourneyDetailsScreen(props: Props) {
   const { journey } = props;
   const [busy, setBusy] = useState(false);
   const transitions = allowedLifecycleTransitions(journey.lifecycle);
+  const displayLifecycle = journey.displayLifecycle ?? journey.lifecycle;
   const mode = journey.vehicleMode ?? journey.mode;
 
-  const changeStatus = () => Alert.alert('Change journey status', `Current status: ${journey.lifecycle}`, [
+  const changeStatus = () => Alert.alert('Change journey status', `Current status: ${displayLifecycle}`, [
     { text: 'Cancel', style: 'cancel' },
     ...transitions.map((next) => ({ text: next === 'archived' ? 'Archive' : `Mark ${next}`, style: next === 'archived' ? 'destructive' as const : 'default' as const, onPress: () => {
       const apply = async () => {
@@ -54,7 +55,7 @@ export function JourneyDetailsScreen(props: Props) {
       <View style={styles.icon}><Text style={styles.iconText}>{modeIcons[mode] ?? '✦'}</Text></View>
       <Text style={styles.title}>{journey.title}</Text>
       <Text style={styles.subtitle}>{MODE_LABELS[mode]}{journey.vehicleName ? ` · ${journey.vehicleName}` : ''}</Text>
-      <View style={styles.status}><Text style={styles.statusText}>{journey.lifecycle}</Text></View>
+      <View style={styles.status}><Text style={styles.statusText}>{displayLifecycle}</Text></View>
       {journey.description ? <Text style={styles.description}>{journey.description}</Text> : null}
     </View>
     <View style={styles.summary}>
@@ -73,7 +74,7 @@ export function JourneyDetailsScreen(props: Props) {
       <Action icon="⇧" label="Export journey" onPress={props.onExport} />
     </View>
     <View style={styles.manageIcons}>
-      <IconAction icon="✎" label="Edit" onPress={props.onEdit} />
+      {journey.lifecycle !== 'archived' ? <IconAction icon="✎" label="Edit" onPress={props.onEdit} /> : null}
       {transitions.length ? <IconAction icon="↻" label="Status" onPress={changeStatus} /> : null}
       <IconAction icon="▣" label="Duplicate" onPress={duplicate} />
       <IconAction icon="⌫" label="Delete" danger onPress={remove} />
