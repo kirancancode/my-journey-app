@@ -1,32 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Camera, GeoJSONSource, Layer, Map, OfflineManager } from '@maplibre/maplibre-react-native';
+import { DismissibleNotice } from '../shared/DismissibleNotice';
 import type { MapRef, OfflinePack, OfflinePackStatus } from '@maplibre/maplibre-react-native';
 import type { JourneySummary } from '../../domain/journey.ts';
-import type { PlannedRoute, WaypointKind } from '../../domain/route.ts';
-import { createRoute, savePlannedRoute } from '../../application/routes.ts';
-import { createLocalId } from '../../domain/ids.ts';
 import type { RouteRepository } from '../../infrastructure/sqlite/SQLiteRouteRepository.ts';
+import type { ItineraryRepository } from '../../infrastructure/sqlite/SQLiteItineraryRepository';
+import type { TrackingRepository } from '../../infrastructure/sqlite/SQLiteTrackingRepository';
+import { projectJourneyMap } from '../../domain/maps';
 import { COLORS } from '../journeys/journeyStyles';
 import { JOURNEY_MAP_STYLE } from '../../infrastructure/maps/config';
 
 const MAX_OFFLINE_TILES = 700;
 const MAX_OFFLINE_BYTES = 45 * 1024 * 1024;
 
-interface DraftPoint { id: string; kind: WaypointKind; label: string; latitude: string; longitude: string }
-const emptyPoint = (kind: WaypointKind): DraftPoint => ({ id: createLocalId('wp'), kind, label: '', latitude: '', longitude: '' });
-
-export function JourneyRoutesScreen({ journey, repository, onBack }: { journey: JourneySummary; repository: RouteRepository; onBack: () => void }) {
-  const [routes, setRoutes] = useState<PlannedRoute[]>([]);
-  const [name, setName] = useState('');
-  const [distanceKm, setDistanceKm] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState('');
-  const [points, setPoints] = useState<DraftPoint[]>([emptyPoint('origin'), emptyPoint('destination')]);
-  const [editingId, setEditingId] = useState<string>();
+export function JourneyRoutesScreen({ journey, repository, itinerary, tracking }: { journey: JourneySummary; repository: RouteRepository; itinerary: ItineraryRepository; tracking: TrackingRepository; onBack: () => void }) {
+  const [mapData, setMapData] = useState<ReturnType<typeof projectJourneyMap>>();
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [selectedPointId, setSelectedPointId] = useState<string>();
   const [visibleBounds, setVisibleBounds] = useState<[number, number, number, number]>();
   const [offlinePacks, setOfflinePacks] = useState<Array<{ pack: OfflinePack; status?: OfflinePackStatus }>>([]);
   const [offlineBusy, setOfflineBusy] = useState(false);
@@ -35,10 +26,19 @@ export function JourneyRoutesScreen({ journey, repository, onBack }: { journey: 
   const mounted = useRef(true);
   const offlineRequesting = useRef(false);
   const read = useCallback(async () => {
-    try { setRoutes(await repository.listRoutes(journey.id)); }
-    catch { setNotice('Routes could not be loaded. Please retry.'); }
+    setLoading(true); setNotice('');
+    try {
+      const [days, routes, sessions] = await Promise.all([itinerary.listDays(journey.id), repository.listRoutes(journey.id), tracking.listSessions(journey.id)]);
+      days.sort((a, b) => a.dayNumber - b.dayNumber);
+      const stops = (await Promise.all(days.map((day) => itinerary.listStops(day.id)))).flat();
+      setMapData(projectJourneyMap(stops, sessions, routes, {
+        ...(journey.startedLatitude !== undefined && journey.startedLongitude !== undefined ? { start: { latitude: journey.startedLatitude, longitude: journey.startedLongitude } } : {}),
+        ...(journey.reachedLatitude !== undefined && journey.reachedLongitude !== undefined ? { end: { latitude: journey.reachedLatitude, longitude: journey.reachedLongitude } } : {}),
+      }));
+    }
+    catch { setNotice('Journey map data could not be loaded. Please retry.'); }
     finally { setLoading(false); }
-  }, [journey.id, repository]);
+  }, [itinerary, journey.id, repository, tracking]);
   useEffect(() => { void read(); }, [read]);
 
   useEffect(() => {
@@ -49,47 +49,6 @@ export function JourneyRoutesScreen({ journey, repository, onBack }: { journey: 
     }).catch(() => { if (mounted.current) setOfflineMessage('Saved offline map areas could not be loaded.'); });
     return () => { mounted.current = false; };
   }, []);
-
-  const reset = () => { setName(''); setDistanceKm(''); setDurationMinutes(''); setPoints([emptyPoint('origin'), emptyPoint('destination')]); setEditingId(undefined); };
-  const startEdit = (route: PlannedRoute) => {
-    setEditingId(route.id); setName(route.name);
-    setDistanceKm(route.plannedDistanceMeters === undefined ? '' : String(route.plannedDistanceMeters / 1000));
-    setDurationMinutes(route.estimatedDurationSeconds === undefined ? '' : String(route.estimatedDurationSeconds / 60));
-    setPoints(route.waypoints.map((p) => ({ id: p.id, kind: p.kind, label: p.label ?? '', latitude: String(p.latitude), longitude: String(p.longitude) })));
-    setNotice('');
-  };
-  const persist = async (active?: boolean) => {
-    setNotice(''); setSaving(true);
-    const now = new Date().toISOString();
-    const id = editingId ?? createLocalId('route');
-    const isActive = active ?? routes.find((existing) => existing.id === editingId)?.active ?? false;
-    const route = createRoute({ id, journeyId: journey.id, name, active: isActive,
-      ...(distanceKm.trim() ? { plannedDistanceMeters: Number(distanceKm) * 1000 } : {}),
-      ...(durationMinutes.trim() ? { estimatedDurationSeconds: Number(durationMinutes) * 60 } : {}),
-      waypoints: points.map((point, sequenceNumber) => ({
-      id: point.id, routeId: id, sequenceNumber, kind: point.kind, label: point.label.trim() || undefined,
-      latitude: point.latitude.trim() ? Number(point.latitude) : Number.NaN, longitude: point.longitude.trim() ? Number(point.longitude) : Number.NaN, createdAt: routes.find((r) => r.id === editingId)?.waypoints.find((w) => w.id === point.id)?.createdAt ?? now,
-    })) }, now);
-    const result = await savePlannedRoute(repository, route);
-    setSaving(false);
-    if (!result.ok) { setNotice(result.error); return; }
-    reset(); await read();
-  };
-  const activate = async (route: PlannedRoute) => {
-    const result = await savePlannedRoute(repository, { ...route, active: true, updatedAt: new Date().toISOString() });
-    if (!result.ok) { setNotice(result.error); return; }
-    await read();
-  };
-  const remove = async (route: PlannedRoute) => {
-    try { await repository.deleteRoute(journey.id, route.id); if (editingId === route.id) reset(); await read(); }
-    catch { setNotice('This route could not be deleted. Please try again.'); }
-  };
-
-  const placeOnMap = (longitude: number, latitude: number) => {
-    if (!selectedPointId) return;
-    setPoints((items) => items.map((item) => item.id === selectedPointId ? { ...item, latitude: latitude.toFixed(6), longitude: longitude.toFixed(6) } : item));
-    setSelectedPointId(undefined);
-  };
 
   const downloadOfflineArea = async () => {
     if (offlineRequesting.current) return;
@@ -137,71 +96,32 @@ export function JourneyRoutesScreen({ journey, repository, onBack }: { journey: 
     } catch { setOfflineMessage('The offline map area could not be removed.'); }
   };
 
-  const validCoordinates = points
-    .filter((point) => point.longitude.trim() !== '' && point.latitude.trim() !== '')
-    .map((point) => [Number(point.longitude), Number(point.latitude)] as [number, number])
-    .filter(([longitude, latitude]) => Number.isFinite(longitude) && Number.isFinite(latitude) && Math.abs(longitude) <= 180 && Math.abs(latitude) <= 90);
-  const mapCenter = validCoordinates[0] ?? [78.9629, 20.5937];
-  const geoJson = {
-    type: 'FeatureCollection' as const,
-    features: [
-      ...(validCoordinates.length >= 2 ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: validCoordinates } }] : []),
-      ...validCoordinates.map((coordinate, index) => ({ type: 'Feature' as const, properties: { sequence: index }, geometry: { type: 'Point' as const, coordinates: coordinate } })),
-    ],
-  };
-
   return <ScrollView contentContainerStyle={styles.container}>
-    <View style={styles.header}><Text style={styles.eyebrow}>ROUTE PLANS</Text><Text style={styles.title}>{journey.title}</Text><Text style={styles.subtitle}>Create coordinate based route alternatives. Road routing and map regions are not available yet.</Text></View>
-    {loading ? <ActivityIndicator color={COLORS.terracotta} /> : <>
-      <View style={styles.card}><Text style={styles.sectionTitle}>{editingId ? 'Edit route' : 'New route'}</Text>
-        <TextInput accessibilityLabel="Route name" placeholder="Route name" value={name} onChangeText={setName} style={styles.input} maxLength={120} />
-        <TextInput accessibilityLabel="Planned distance km" placeholder="Optional planned distance (km)" keyboardType="decimal-pad" value={distanceKm} onChangeText={setDistanceKm} style={styles.input} />
-        <TextInput accessibilityLabel="Estimated duration minutes" placeholder="Optional estimated duration (minutes)" keyboardType="decimal-pad" value={durationMinutes} onChangeText={setDurationMinutes} style={styles.input} />
-        {points.map((point, index) => <View key={point.id} style={{ marginTop: 12 }}>
-          <Text style={styles.label}>{point.kind === 'origin' ? 'Origin' : point.kind === 'destination' ? 'Destination' : `Waypoint ${index}`}</Text>
-          <TextInput accessibilityLabel={`${point.kind} label`} placeholder="Place label (optional)" value={point.label} onChangeText={(value) => setPoints((items) => items.map((item) => item.id === point.id ? { ...item, label: value } : item))} style={styles.input} />
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <TextInput accessibilityLabel={`${point.kind} latitude`} placeholder="Latitude" keyboardType="numbers-and-punctuation" value={point.latitude} onChangeText={(value) => setPoints((items) => items.map((item) => item.id === point.id ? { ...item, latitude: value } : item))} style={[styles.input, { flex: 1 }]} />
-            <TextInput accessibilityLabel={`${point.kind} longitude`} placeholder="Longitude" keyboardType="numbers-and-punctuation" value={point.longitude} onChangeText={(value) => setPoints((items) => items.map((item) => item.id === point.id ? { ...item, longitude: value } : item))} style={[styles.input, { flex: 1 }]} />
-          </View>
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: selectedPointId === point.id }} onPress={() => setSelectedPointId(point.id)} style={styles.placeButton}><Text style={styles.placeButtonText}>{selectedPointId === point.id ? 'Selected · tap map to place' : 'Place on map'}</Text></Pressable>
-          {point.kind === 'waypoint' && <View style={{ flexDirection: 'row', gap: 8 }}><Pressable onPress={() => setPoints((items) => reorderDraft(items, point.id, -1))}><Text style={styles.back}>Move up</Text></Pressable><Pressable onPress={() => setPoints((items) => reorderDraft(items, point.id, 1))}><Text style={styles.back}>Move down</Text></Pressable><Pressable onPress={() => setPoints((items) => items.filter((item) => item.id !== point.id))}><Text style={styles.back}>Remove</Text></Pressable></View>}
-        </View>)}
-        <Pressable accessibilityRole="button" onPress={() => setPoints((items) => [...items.slice(0, -1), emptyPoint('waypoint'), items.at(-1)!])} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Add waypoint</Text></Pressable>
-        {notice ? <Text accessibilityRole="alert" style={styles.error}>{notice}</Text> : null}
-        {journey.lifecycle === 'archived' ? <Text style={styles.subtitle}>Archived journeys are read-only.</Text> : <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void persist()} style={styles.primaryButton}><Text style={styles.primaryButtonText}>{saving ? 'Saving…' : 'Save alternative'}</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void persist(true)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Save as active</Text></Pressable>
-        </View>}
-        {editingId && <Pressable onPress={reset}><Text style={styles.back}>Cancel edit</Text></Pressable>}
-      </View>
+    <View style={styles.header}><Text style={styles.eyebrow}>JOURNEY MAP</Text><Text style={styles.title}>{journey.title}</Text><Text style={styles.subtitle}>Planned places, recorded arrivals and GPS tracks.</Text></View>
+    {loading ? <ActivityIndicator color={COLORS.terracotta} /> : !mapData ? <View><DismissibleNotice message={notice} textStyle={styles.error} onDismiss={() => setNotice('')} /><Pressable accessibilityRole="button" onPress={() => void read()}><Text style={styles.back}>Try again</Text></Pressable></View> : <>
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Map and offline areas</Text>
-        <Text style={styles.body}>Tap the map to place the selected stop. Map tiles load from OpenFreeMap when online. Downloads are limited to a small visible area for offline use.</Text>
+        <Text style={styles.body}>Orange: planned places (straight lines, not road directions). Green: arrivals. Blue: GPS track. Map tiles are requested from OpenFreeMap when online.{mapData.usingSavedRoute ? ' Showing your saved active route because no planned place coordinates are available.' : ''}</Text>
         <View style={styles.mapFrame}>
-          <Map ref={mapRef} mapStyle={JOURNEY_MAP_STYLE} style={styles.map} attribution attributionPosition={{ bottom: 8, right: 8 }} compass scaleBar onRegionDidChange={(event) => setVisibleBounds(event.nativeEvent.bounds)} onPress={(event) => placeOnMap(event.nativeEvent.lngLat[0], event.nativeEvent.lngLat[1])}>
-            <Camera initialViewState={{ center: mapCenter, zoom: validCoordinates.length ? 8 : 4 }} />
-            <GeoJSONSource id="planned-route" data={geoJson}>
+          <Map ref={mapRef} mapStyle={JOURNEY_MAP_STYLE} style={styles.map} attribution attributionPosition={{ bottom: 8, right: 8 }} compass scaleBar onRegionDidChange={(event) => setVisibleBounds(event.nativeEvent.bounds)}>
+            <Camera initialViewState={{ center: mapData.center ?? [78.9629, 20.5937], zoom: mapData.center ? 8 : 4 }} />
+            <GeoJSONSource id="planned-route" data={mapData.planned}>
               <Layer id="planned-route-line" type="line" paint={{ 'line-color': '#C94F36', 'line-width': 4 }} />
               <Layer id="planned-route-points" type="circle" paint={{ 'circle-color': '#C94F36', 'circle-radius': 6, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2 }} />
             </GeoJSONSource>
+            <GeoJSONSource id="recorded-arrivals" data={mapData.arrivals}><Layer id="arrival-points" type="circle" paint={{ 'circle-color': '#3E7B62', 'circle-radius': 6, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2 }} /></GeoJSONSource>
+            <GeoJSONSource id="recorded-track" data={mapData.track}><Layer id="track-lines" type="line" paint={{ 'line-color': '#3274B8', 'line-width': 3 }} /><Layer id="track-points" type="circle" paint={{ 'circle-color': '#3274B8', 'circle-radius': 3 }} /></GeoJSONSource>
           </Map>
         </View>
         <Text style={styles.mapAttribution}>© OpenStreetMap contributors · OpenFreeMap</Text>
         <Pressable accessibilityRole="button" disabled={offlineBusy} onPress={() => void downloadOfflineArea()} style={[styles.secondaryButton, offlineBusy && { opacity: 0.5 }]}><Text style={styles.secondaryButtonText}>{offlineBusy ? 'Preparing map…' : 'Download visible area'}</Text></Pressable>
-        {offlineMessage ? <Text accessibilityRole="alert" style={styles.body}>{offlineMessage}</Text> : null}
+        <DismissibleNotice message={offlineMessage} textStyle={styles.body} onDismiss={() => setOfflineMessage('')} />
         {offlinePacks.map(({ pack, status }) => <View key={pack.id} style={styles.offlineRow}>
           <View style={{ flex: 1 }}><Text style={styles.cardTitle}>{String(pack.metadata.name ?? 'Offline map area')}</Text><Text style={styles.body}>{status ? status.state === 'complete' ? `${status.completedTileCount} tiles · ${(status.completedTileSize / 1024 / 1024).toFixed(1)} MB` : `${status.state} · ${Math.round(status.percentage)}% · ${status.completedTileCount} tiles` : 'Status unavailable'}</Text></View>
           {status?.state === 'active' ? <Pressable accessibilityRole="button" onPress={() => void pack.pause()}><Text style={styles.back}>Pause</Text></Pressable> : null}
           <Pressable accessibilityRole="button" onPress={() => void deleteOfflineArea(pack)}><Text style={styles.back}>Delete</Text></Pressable>
         </View>)}
       </View>
-      <Text style={styles.sectionTitle}>Saved alternatives</Text>
-      {routes.length === 0 ? <View style={styles.card}><Text style={styles.body}>No route plans yet.</Text></View> : routes.map((route) => <View key={route.id} style={styles.card}>
-        <Text style={styles.cardTitle}>{route.name}{route.active ? ' · Active' : ''}</Text>
-        <Text style={styles.body}>{route.waypoints.length} stops · {route.plannedDistanceMeters === undefined ? 'Distance not estimated' : `${(route.plannedDistanceMeters / 1000).toFixed(1)} km`}</Text>
-        {journey.lifecycle !== 'archived' && <View style={{ flexDirection: 'row', gap: 12, marginTop: 10 }}><Pressable onPress={() => startEdit(route)}><Text style={styles.back}>Edit</Text></Pressable>{!route.active && <Pressable onPress={() => void activate(route)}><Text style={styles.back}>Make active</Text></Pressable>}<Pressable onPress={() => void remove(route)}><Text style={styles.back}>Delete</Text></Pressable></View>}
-      </View>)}
     </>}
   </ScrollView>;
 }
@@ -223,14 +143,6 @@ function estimateTiles(bounds: [number, number, number, number], minZoom: number
     total += Math.max(0, tileX(east, zoom) - tileX(west, zoom) + 1) * Math.max(0, tileY(south, zoom) - tileY(north, zoom) + 1);
   }
   return total;
-}
-
-function reorderDraft(points: DraftPoint[], id: string, offset: -1 | 1): DraftPoint[] {
-  const result = [...points];
-  const index = result.findIndex((point) => point.id === id), target = index + offset;
-  if (index < 0 || target < 1 || target >= result.length - 1) return result;
-  [result[index], result[target]] = [result[target]!, result[index]!];
-  return result;
 }
 
 const styles = StyleSheet.create({

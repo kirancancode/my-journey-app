@@ -53,6 +53,13 @@ test('stores an empty optional description and date as absent', () => {
     plannedStartDate: '  ',
   });
 
+  test('validates journey endpoint length and trims saved locations', () => {
+    const valid = validateJourneyDraft({ title: 'Trip', mode: 'car', startLocation: ' Home ', endLocation: ' Beach ' });
+    assert.equal(valid.value.startLocation, 'Home');
+    assert.equal(valid.value.endLocation, 'Beach');
+    assert.ok(validateJourneyDraft({ title: 'Trip', mode: 'car', startLocation: 'x'.repeat(161) }).errors.startLocation);
+  });
+
   assert.equal(result.value?.description, undefined);
   assert.equal(result.value?.plannedStartDate, undefined);
 });

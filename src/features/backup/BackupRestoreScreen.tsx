@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { DismissibleNotice } from '../shared/DismissibleNotice';
 import type { InspectedBackup } from '../../infrastructure/backup/archive.ts';
 import { inspectDatabaseBackup, previewDatabaseBackup, createDatabaseBackup, restoreDatabaseBackup } from '../../application/backups.ts';
 import { chooseArchiveToImport, savePortableArchive } from '../../infrastructure/files/ExpoDocumentProvider.ts';
@@ -81,7 +82,7 @@ export function BackupRestoreScreen({ database, onBack }: { database: SQLiteData
       <Text style={styles.disclosure}>Restore replaces the library; record-level merge is not available. No replacement occurs until you tap the restore button.</Text>
     </View>
     {busy && <View style={styles.busy}><ActivityIndicator color={COLORS.terracotta} /><Text style={styles.copy}>Working with your local data…</Text></View>}
-    {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
+    <DismissibleNotice message={notice} textStyle={styles.notice} onDismiss={() => setNotice('')} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </ScrollView>;
 }

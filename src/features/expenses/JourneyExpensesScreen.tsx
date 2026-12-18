@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { deleteExpense, readExpenseSummary, saveExpense, setJourneyBudget } from '../../application/expenses';
 import { EXPENSE_CATEGORIES, summarizeExpensesByDay, type Expense, type ExpenseCategory } from '../../domain/expense';
 import { formatMinorAmount } from '../../domain/money';
@@ -9,7 +10,9 @@ import type { JourneyDay } from '../../domain/itinerary';
 import type { ExpenseRepository } from '../../infrastructure/sqlite/SQLiteExpenseRepository';
 import type { ItineraryRepository } from '../../infrastructure/sqlite/SQLiteItineraryRepository';
 import type { MediaRepository } from '../../infrastructure/sqlite/SQLiteMediaRepository';
-import { captureReceipt, mediaAssetFromSelection } from '../../application/mediaFiles.ts';
+import { findExpenseReceipt, type MediaAsset } from '../../domain/media';
+import { appManagedFile } from '../../infrastructure/files/ExpoDocumentProvider';
+import { captureReceipt } from '../../application/mediaFiles.ts';
 import { COLORS } from '../journeys/journeyStyles';
 
 interface Props { journey: JourneySummary; repository: ExpenseRepository; itinerary: ItineraryRepository; media: MediaRepository; onBack: () => void }
@@ -20,22 +23,26 @@ export function JourneyExpensesScreen({ journey, repository, itinerary, media, o
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [budgets, setBudgets] = useState<Awaited<ReturnType<ExpenseRepository['listBudgets']>>>([]);
   const [days, setDays] = useState<JourneyDay[]>([]);
+  const [mediaRows, setMediaRows] = useState<MediaAsset[]>([]);
+  const [preview, setPreview] = useState<{ asset: MediaAsset; uri: string } | null>(null);
+  const [previewError, setPreviewError] = useState('');
   const [summary, setSummary] = useState<Awaited<ReturnType<typeof readExpenseSummary>>['summary']>([]);
   const [formExpense, setFormExpense] = useState<Expense | null | undefined>(undefined);
   const [budgetForm, setBudgetForm] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
+  const [receiptBusy, setReceiptBusy] = useState(false);
   const readOnly = true;
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const [data, journeyDays] = await Promise.all([readExpenseSummary(repository, journey.id), itinerary.listDays(journey.id)]);
-      setExpenses(data.expenses); setBudgets(data.budgets); setSummary(data.summary); setDays(journeyDays);
+      const [data, journeyDays, journeyMedia] = await Promise.all([readExpenseSummary(repository, journey.id), itinerary.listDays(journey.id), media.listForJourney(journey.id)]);
+      setExpenses(data.expenses); setBudgets(data.budgets); setSummary(data.summary); setDays(journeyDays); setMediaRows(journeyMedia);
     } catch { setError('Expenses could not be loaded.'); }
     finally { setLoading(false); }
-  }, [itinerary, journey.id, repository]);
+  }, [itinerary, journey.id, media, repository]);
   useEffect(() => { void load(); }, [load, retry]);
 
   const byDate = useMemo(() => summarizeExpensesByDay(expenses), [expenses]);
@@ -60,18 +67,27 @@ export function JourneyExpensesScreen({ journey, repository, itinerary, media, o
   ]);
 
   const attachReceipt = async (expense: Expense) => {
-    setError('');
+    setError(''); setReceiptBusy(true);
     try {
-      const selected = await captureReceipt();
-      if (!selected) return;
-      await media.save(mediaAssetFromSelection({ journeyId: journey.id, selected, mediaType: 'receipt', expenseId: expense.id }));
+      const saved = await captureReceipt(media, { journeyId: journey.id, expenseId: expense.id, journeyDayId: expense.journeyDayId, journeyDayStopId: expense.journeyDayStopId });
+      if (!saved) return;
       await load();
-    } catch { setError('Receipt could not be captured. Check camera permission and try again.'); }
+    } catch (cause) { setError(cause instanceof Error && (cause.message.startsWith('Camera permission') || cause.message.includes('saved copy could not be removed')) ? cause.message : 'Receipt could not be captured or saved. Check camera permission and storage and try again.'); }
+    finally { setReceiptBusy(false); }
   };
   const removeReceipt = async (expense: Expense) => {
     if (!expense.receiptMediaId) return;
     try { await media.removeAssociation(expense.receiptMediaId, journey.id); await load(); }
     catch { setError('Receipt association could not be removed. The original file was not changed.'); }
+  };
+  const previewReceipt = (expense: Expense) => {
+    const asset = findExpenseReceipt(expense, mediaRows);
+    if (!asset || asset.availability !== 'available') { setError('This receipt is unavailable.'); return; }
+    try {
+      const uri = asset.sourceUri ?? (asset.managedRelativePath ? appManagedFile(asset.managedRelativePath).uri : '');
+      if (!uri) throw new Error('Missing receipt path');
+      setError(''); setPreviewError(''); setPreview({ asset, uri });
+    } catch { setError('This receipt could not be opened.'); }
   };
 
   return <View style={styles.root}><ScrollView contentContainerStyle={styles.content}>
@@ -91,15 +107,22 @@ export function JourneyExpensesScreen({ journey, repository, itinerary, media, o
       <View style={styles.sectionHead}><Text style={styles.section}>Expense entries</Text>{!readOnly ? <Pressable accessibilityRole="button" onPress={() => { setError(''); setFormExpense(null); }} style={styles.add}><Text style={styles.addText}>＋ Add</Text></Pressable> : null}</View>
       {expenses.map((expense) => <View key={expense.id} style={styles.expenseCard}>
         <View style={styles.expenseTop}><View style={{ flex: 1 }}><Text style={styles.expenseTitle}>{CATEGORY_NAMES[expense.category]}</Text><Text style={styles.body}>{expense.spentOn}{expense.journeyDayId ? ` · ${days.find((day) => day.id === expense.journeyDayId)?.dayNumber ? `Day ${days.find((day) => day.id === expense.journeyDayId)?.dayNumber}` : 'Travel day'}` : ''}</Text></View><Text style={styles.expenseAmount}>{formatMinorAmount(expense.amountMinor, expense.currencyCode)} {expense.currencyCode}</Text></View>
-        {expense.notes ? <Text style={styles.body}>{expense.notes}</Text> : null}{expense.receiptMediaId ? <Text style={styles.body}>Receipt attached</Text> : null}
-        {!readOnly ? <View style={styles.inline}><Pressable onPress={() => { setError(''); setFormExpense(expense); }}><Text style={styles.link}>Edit</Text></Pressable><Pressable onPress={() => removeExpense(expense)}><Text style={styles.delete}>Delete</Text></Pressable>{expense.receiptMediaId ? <Pressable onPress={() => void removeReceipt(expense)}><Text style={styles.delete}>Remove receipt</Text></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="Capture receipt" onPress={() => void attachReceipt(expense)}><Text style={styles.link}>📷 Capture receipt</Text></Pressable>}</View> : null}
+        {expense.notes ? <Text style={styles.body}>{expense.notes}</Text> : null}{expense.receiptMediaId ? <Pressable accessibilityRole="button" accessibilityLabel="Preview receipt" onPress={() => previewReceipt(expense)}><Text style={styles.link}>Receipt · tap to preview</Text></Pressable> : null}
+        {!readOnly || journey.lifecycle !== 'archived' ? <View style={styles.inline}>{!readOnly ? <><Pressable onPress={() => { setError(''); setFormExpense(expense); }}><Text style={styles.link}>Edit</Text></Pressable><Pressable onPress={() => removeExpense(expense)}><Text style={styles.delete}>Delete</Text></Pressable></> : null}{journey.lifecycle !== 'archived' ? expense.receiptMediaId ? <Pressable accessibilityRole="button" onPress={() => void removeReceipt(expense)}><Text style={styles.delete}>Remove receipt</Text></Pressable> : <Pressable disabled={receiptBusy} accessibilityRole="button" accessibilityLabel="Capture receipt" onPress={() => void attachReceipt(expense)}><Text style={styles.link}>📷 Capture receipt</Text></Pressable> : null}</View> : null}
       </View>)}
     </>}
   </ScrollView>
   <Modal animationType="slide" onRequestClose={() => { setFormExpense(undefined); setBudgetForm(false); }} transparent visible={formExpense !== undefined || budgetForm}>
-    <View style={styles.modal}><Pressable accessibilityLabel="Close expense form" onPress={() => { setFormExpense(undefined); setBudgetForm(false); setError(''); }} style={styles.backdrop} /><View style={styles.sheet}><ScrollView keyboardShouldPersistTaps="handled">
+    <SafeAreaView style={styles.modal}><Pressable accessibilityLabel="Close expense form" onPress={() => { setFormExpense(undefined); setBudgetForm(false); setError(''); }} style={styles.backdrop} /><View style={styles.sheet}><ScrollView keyboardShouldPersistTaps="handled">
       {budgetForm ? <BudgetFields budgets={budgets} error={error} onCancel={() => { setBudgetForm(false); setError(''); }} onSubmit={(values) => void submitBudget(values)} /> : formExpense !== undefined ? <ExpenseFields days={days} initial={formExpense} error={error} onCancel={() => { setFormExpense(undefined); setError(''); }} onSubmit={(values) => void submitExpense(values)} /> : null}
-    </ScrollView></View></View>
+    </ScrollView></View></SafeAreaView>
+  </Modal>
+  <Modal visible={preview !== null} transparent animationType="fade" onRequestClose={() => setPreview(null)}>
+    <View style={styles.preview}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close receipt preview" onPress={() => setPreview(null)}><Text style={styles.previewText}>Close</Text></Pressable>
+      {preview && !previewError && preview.asset.mimeType?.startsWith('image/') ? <Image source={{ uri: preview.uri }} style={styles.previewImage} resizeMode="contain" onError={() => setPreviewError('This receipt image could not be loaded.')} /> : null}
+      {previewError ? <Text accessibilityRole="alert" style={styles.previewText}>{previewError}</Text> : preview && !preview.asset.mimeType?.startsWith('image/') ? <Pressable accessibilityRole="button" onPress={() => { void Linking.openURL(preview.uri).catch(() => setPreviewError('This receipt could not be opened.')); }}><Text style={styles.previewText}>Open {preview.asset.fileName}</Text></Pressable> : null}
+    </View>
   </Modal></View>;
 }
 
@@ -123,6 +146,7 @@ function Field(props: { label: string; value: string; onChangeText: (value: stri
 function Buttons({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: () => void }) { return <View style={styles.inline}><Pressable onPress={onCancel} style={styles.cancel}><Text style={styles.body}>Cancel</Text></Pressable><Pressable onPress={onSubmit} style={styles.save}><Text style={styles.saveText}>Save</Text></Pressable></View>; }
 
 const styles = StyleSheet.create({
+  preview: { alignItems: 'center', backgroundColor: '#000000EE', flex: 1, justifyContent: 'center', padding: 20 }, previewImage: { height: '85%', width: '100%' }, previewText: { color: COLORS.white, fontSize: 16, padding: 12 },
   root: { backgroundColor: COLORS.canvas, flex: 1 }, content: { padding: 22, paddingBottom: 40 }, back: { color: COLORS.terracotta, fontSize: 14, fontWeight: '700', marginBottom: 23 }, eyebrow: { color: COLORS.terracotta, fontSize: 10, fontWeight: '800', letterSpacing: 1.4 }, title: { color: COLORS.ink, fontSize: 30, fontWeight: '800', marginTop: 5 }, subtitle: { color: COLORS.secondary, fontSize: 13, marginTop: 6, marginBottom: 20 }, sectionHead: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, section: { color: COLORS.ink, fontSize: 17, fontWeight: '800', marginTop: 21, marginBottom: 10 }, link: { color: COLORS.terracotta, fontSize: 12, fontWeight: '800' }, add: { backgroundColor: COLORS.terracotta, borderRadius: 10, paddingHorizontal: 13, paddingVertical: 9 }, addText: { color: COLORS.white, fontSize: 12, fontWeight: '800' }, summaryCard: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 14, borderWidth: 1, marginBottom: 9, padding: 14 }, summaryHead: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between' }, currency: { color: COLORS.terracotta, fontSize: 12, fontWeight: '900', letterSpacing: 0.6 }, total: { color: COLORS.ink, fontSize: 21, fontWeight: '800' }, body: { color: COLORS.secondary, fontSize: 12, lineHeight: 18, marginTop: 5 }, categoryRow: { borderTopColor: COLORS.line, borderTopWidth: 1, color: COLORS.ink, fontSize: 12, marginTop: 8, paddingTop: 8 }, dayRow: { backgroundColor: COLORS.white, borderRadius: 10, marginBottom: 6, padding: 11 }, dayDate: { color: COLORS.ink, fontSize: 13, fontWeight: '700' }, empty: { alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 14, padding: 22 }, expenseCard: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 13, borderWidth: 1, marginBottom: 9, padding: 13 }, expenseTop: { alignItems: 'center', flexDirection: 'row' }, expenseTitle: { color: COLORS.ink, fontSize: 14, fontWeight: '800' }, expenseAmount: { color: COLORS.ink, fontSize: 14, fontWeight: '800' }, inline: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 10 }, delete: { color: COLORS.danger, fontSize: 12, fontWeight: '700' }, error: { backgroundColor: COLORS.softDanger, borderRadius: 10, color: COLORS.danger, fontSize: 12, lineHeight: 18, marginVertical: 10, padding: 11 }, state: { alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 14, padding: 20 }, modal: { flex: 1, justifyContent: 'flex-end' }, backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#00000066' }, sheet: { backgroundColor: COLORS.canvas, borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: '92%', padding: 22, paddingBottom: 30 }, formTitle: { color: COLORS.ink, fontSize: 20, fontWeight: '800', marginBottom: 15 }, field: { marginBottom: 12 }, label: { color: COLORS.secondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }, input: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 10, borderWidth: 1, color: COLORS.ink, minHeight: 45, paddingHorizontal: 12, paddingVertical: 10 }, multiline: { minHeight: 78, textAlignVertical: 'top' }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 13 }, chip: { backgroundColor: COLORS.white, borderColor: COLORS.line, borderRadius: 9, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7 }, chipSelected: { backgroundColor: COLORS.softTerracotta, borderColor: COLORS.terracotta }, chipText: { color: COLORS.ink, fontSize: 11, fontWeight: '700' }, cancel: { alignItems: 'center', borderColor: COLORS.line, borderRadius: 10, borderWidth: 1, flex: 1, padding: 12 }, save: { alignItems: 'center', backgroundColor: COLORS.terracotta, borderRadius: 10, flex: 1, padding: 12 }, saveText: { color: COLORS.white, fontSize: 13, fontWeight: '800' },
 });
 

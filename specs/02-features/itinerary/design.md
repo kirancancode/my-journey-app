@@ -18,7 +18,7 @@ Journey card ? Itinerary ? add/edit day ? day card with a unified place/activity
 
 ## UI components
 
-`JourneyItineraryScreen` loads a journey's days, places, items, expenses, and GPS sessions. The unified timeline interleaves activities and places by available planned/recorded time while preserving each source order when time is missing. Add stop next appears only for an ongoing place, after queued detours. A detour uses the regular place detail operations and receives a DETOUR label only in the timeline. Consecutive places show GPS route distance and departure-to-arrival elapsed time only when available.
+`JourneyItineraryScreen` loads a journey's days, places, items, expenses, and GPS sessions. The unified timeline interleaves activities and places by available planned/recorded time while preserving each source order when time is missing. Add stop next follows the latest departed place and queued detours. A detour uses the regular place detail operations and receives a DETOUR label only in the timeline. Consecutive places show GPS route distance and departure-to-arrival elapsed time only when available. Journey-owned From/To endpoints appear at the beginning/end of the itinerary when days exist; Started/Reached events can be corrected while retaining captured GPS.
 
 ## Risks and assumptions
 

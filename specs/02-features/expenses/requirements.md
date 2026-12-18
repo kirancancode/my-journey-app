@@ -27,6 +27,7 @@ Keep a portable, offline record of journey spending, optionally linked to a trav
 - FR-EXP-011: The journey-level Expenses screen shall be a read-only summary of spending across places; add/edit/delete shall be available from the associated place in Itinerary.
 - FR-EXP-012: Expense entry shall offer a local calendar date and editable HH:MM time, defaulting to the current local date/time; both values shall persist offline.
 - FR-EXP-013: Add or replace a receipt from a place's cost card by capturing an image with the device camera; do not open the gallery or file picker.
+- FR-EXP-014: Editable journey expense summaries may capture or unlink a receipt; receipt previews are available even when no place is associated. Copy captured images from the camera cache into app-managed storage before linking them; complete backups include the managed copy.
 
 ## Data decisions
 

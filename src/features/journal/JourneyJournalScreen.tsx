@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { deleteJournalEntry, saveJournalEntry } from '../../application/journal';
 import type { JournalEntry } from '../../domain/journal';
 import { localCalendarDate, localClockTime } from '../../domain/dates';
@@ -63,7 +64,7 @@ export function JourneyJournalScreen({ journey, repository, itinerary, onBack }:
     <Text style={styles.footer}>SAVED ON THIS DEVICE · AVAILABLE OFFLINE</Text>
   </ScrollView>
   <Modal animationType="slide" onRequestClose={() => setEditing(undefined)} transparent visible={editing !== undefined}>
-    <View style={styles.modal}><Pressable accessibilityLabel="Close journal form" onPress={() => { setEditing(undefined); setError(''); }} style={styles.backdrop} /><View style={styles.sheet}><ScrollView keyboardShouldPersistTaps="handled"><EntryFields key={editing?.id ?? 'new'} days={days} initial={editing ?? null} error={error} onCancel={() => { setEditing(undefined); setError(''); }} onSubmit={(values) => void submit(values)} /></ScrollView></View></View>
+    <SafeAreaView style={styles.modal}><Pressable accessibilityLabel="Close journal form" onPress={() => { setEditing(undefined); setError(''); }} style={styles.backdrop} /><View style={styles.sheet}><ScrollView keyboardShouldPersistTaps="handled"><EntryFields key={editing?.id ?? 'new'} days={days} initial={editing ?? null} error={error} onCancel={() => { setEditing(undefined); setError(''); }} onSubmit={(values) => void submit(values)} /></ScrollView></View></SafeAreaView>
   </Modal></View>;
 }
 

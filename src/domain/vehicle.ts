@@ -22,7 +22,7 @@ export interface ValidatedVehicleDraft { name: string; mode: VehicleMode; make?:
 export type VehicleErrors = Partial<Record<'name' | 'mode' | 'make' | 'model' | 'identifier', string>>;
 
 export interface OdometerRecord {
-  id: string; vehicleId: string; journeyId?: string; recordedOn: string; recordedTime?: string; kilometers: number; createdAt: string;
+  id: string; vehicleId: string; journeyId?: string; eventType?: 'manual' | 'journey_start' | 'journey_end'; recordedOn: string; recordedTime?: string; kilometers: number; createdAt: string;
 }
 export interface FuelRecord {
   id: string; vehicleId: string; journeyId?: string; recordedOn: string; recordedTime?: string; odometerKm: number;
@@ -31,6 +31,21 @@ export interface FuelRecord {
 export interface MaintenanceRecord {
   id: string; vehicleId: string; journeyId?: string; servicedOn: string; servicedTime?: string; description: string;
   odometerKm?: number; amountMinor?: number; currencyCode?: string; createdAt: string;
+}
+export interface AccessoryRecord {
+  id: string; vehicleId: string; journeyId?: string; purchasedOn: string; purchasedTime?: string; description: string;
+  odometerKm?: number; amountMinor?: number; currencyCode?: string; createdAt: string;
+}
+
+export function summarizeJourneyFuel(records: readonly FuelRecord[], journeyId: string): { liters: number; spend: Record<string, number> } {
+  const spend: Record<string, number> = {};
+  let liters = 0;
+  for (const record of records) {
+    if (record.journeyId !== journeyId) continue;
+    liters += record.liters;
+    spend[record.currencyCode] = (spend[record.currencyCode] ?? 0) + record.amountMinor;
+  }
+  return { liters, spend };
 }
 
 export function validateVehicleDraft(input: VehicleDraftInput): { value?: ValidatedVehicleDraft; errors: VehicleErrors } {

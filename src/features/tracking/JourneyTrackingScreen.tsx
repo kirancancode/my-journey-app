@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
+import { DismissibleNotice } from '../shared/DismissibleNotice';
 import type { JourneySummary } from '../../domain/journey';
 import { calculateTrackDistance, elapsedTrackingSeconds } from '../../domain/tracking';
 import type { TrackingSession } from '../../domain/tracking';
@@ -135,7 +136,7 @@ export function JourneyTrackingScreen({ journey, repository, onBack }: Props) {
         <Text style={styles.copy}>{formatDistance(calculateTrackDistance(session.points))} · {formatDuration(elapsedTrackingSeconds(session, now))} · {session.points.length} points</Text>
       </View>)}
     </> : null}
-    {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
+    <DismissibleNotice message={notice} textStyle={styles.notice} onDismiss={() => setNotice('')} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </ScrollView>;
 }

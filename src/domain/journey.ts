@@ -14,6 +14,9 @@ export type JourneyLifecycle = (typeof JOURNEY_LIFECYCLES)[number];
 export interface JourneyDraftInput {
   title: string;
   mode: string;
+  vehicleId?: string | null;
+  startLocation?: string;
+  endLocation?: string;
   description?: string;
   plannedStartDate?: string;
   plannedStartTime?: string;
@@ -22,6 +25,9 @@ export interface JourneyDraftInput {
 export interface ValidatedJourneyDraft {
   title: string;
   mode: TravelMode;
+  vehicleId?: string | null;
+  startLocation?: string;
+  endLocation?: string;
   description?: string;
   plannedStartDate?: string;
   plannedStartTime?: string;
@@ -43,12 +49,23 @@ export interface JourneySummary {
   journeyEndDate?: string;
   totalKilometers?: number;
   totalDurationSeconds?: number;
+  elapsedSeconds?: number;
   vehicleMode?: TravelMode;
   vehicleName?: string;
+  startLocation?: string;
+  endLocation?: string;
+  startedAt?: string;
+  reachedAt?: string;
+  startedLatitude?: number;
+  startedLongitude?: number;
+  reachedLatitude?: number;
+  reachedLongitude?: number;
+  openingOdometerKm?: number;
+  closingOdometerKm?: number;
 }
 
 export type JourneyValidationErrors = Partial<
-  Record<'title' | 'mode' | 'plannedStartDate', string>
+  Record<'title' | 'mode' | 'plannedStartDate' | 'startLocation' | 'endLocation', string>
 >;
 
 const ALLOWED_LIFECYCLE_TRANSITIONS: Record<JourneyLifecycle, readonly JourneyLifecycle[]> = {
@@ -106,6 +123,10 @@ export function validateJourneyDraft(input: JourneyDraftInput): {
   }
   const plannedStartTime = input.plannedStartTime?.trim() ?? '';
   if (plannedStartTime && !isValidTime(plannedStartTime)) errors.plannedStartDate = 'Choose a valid start time.';
+  const startLocation = input.startLocation?.trim() ?? '';
+  const endLocation = input.endLocation?.trim() ?? '';
+  if (Array.from(startLocation).length > 160) errors.startLocation = 'Use 160 characters or fewer.';
+  if (Array.from(endLocation).length > 160) errors.endLocation = 'Use 160 characters or fewer.';
 
   if (Object.keys(errors).length > 0) return { errors };
 
@@ -115,6 +136,9 @@ export function validateJourneyDraft(input: JourneyDraftInput): {
     value: {
       title,
       mode: input.mode as TravelMode,
+      ...(input.vehicleId !== undefined ? { vehicleId: input.vehicleId?.trim() || null } : {}),
+      ...(startLocation ? { startLocation } : {}),
+      ...(endLocation ? { endLocation } : {}),
       ...(description ? { description } : {}),
       ...(plannedStartDate ? { plannedStartDate } : {}),
       ...(plannedStartTime ? { plannedStartTime } : {}),

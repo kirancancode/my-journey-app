@@ -13,9 +13,12 @@ import {
   migrateJourneyVersionEightToNine,
   migrateJourneyVersionNineToTen,
   migrateJourneyVersionTenToEleven,
+  migrateJourneyVersionEighteenToNineteen,
+  migrateJourneyVersionTwentyToTwentyOne,
   VERSION_ONE_SCHEMA,
 } from './schema.ts';
 import { SQLiteItineraryRepository } from './SQLiteItineraryRepository.ts';
+import { saveJourneyDay } from '../../application/itinerary.ts';
 import { SQLiteVehicleRepository } from './SQLiteVehicleRepository.ts';
 import { SQLiteExpenseRepository } from './SQLiteExpenseRepository.ts';
 import { SQLiteDashboardRepository } from './SQLiteDashboardRepository.ts';
@@ -71,7 +74,7 @@ test('initializes a fresh database directly to the current schema version', asyn
 
   await initializeJourneySchema(driver);
 
-  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 18);
+  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 21);
   await driver.runAsync(
     `INSERT INTO journeys
       (id, title, mode, lifecycle, created_at)
@@ -79,6 +82,184 @@ test('initializes a fresh database directly to the current schema version', asyn
     'jrn_new', 'New trip', 'walking', 'archived', '2026-12-10T10:00:00.000Z',
   );
   assert.equal((await driver.getFirstAsync('SELECT lifecycle FROM journeys WHERE id = ?', 'jrn_new')).lifecycle, 'archived');
+});
+
+test('journey endpoint migration preserves journeys and existing odometer records', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await driver.execAsync(`CREATE TABLE journeys (id TEXT PRIMARY KEY, title TEXT);
+    CREATE TABLE odometer_records (id TEXT PRIMARY KEY, journey_id TEXT, recorded_on TEXT, kilometers REAL);
+    INSERT INTO journeys VALUES ('j1', 'Saved trip');
+    INSERT INTO odometer_records VALUES ('o1', 'j1', '2027-01-01', 120);
+    PRAGMA user_version = 20;`);
+  await migrateJourneyVersionTwentyToTwentyOne(driver);
+  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 21);
+  assert.deepEqual({ ...await driver.getFirstAsync("SELECT start_location, end_location, started_at, reached_at FROM journeys WHERE id = 'j1'") }, {
+    start_location: null, end_location: null, started_at: null, reached_at: null,
+  });
+  assert.equal((await driver.getFirstAsync("SELECT kilometers, event_type FROM odometer_records WHERE id = 'o1'")).event_type, 'manual');
+});
+
+test('journey-linked vehicle records require a matching non-archived journey', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await initializeJourneySchema(driver);
+  const repository = new SQLiteVehicleRepository(driver);
+  await repository.createVehicle({ id: 'v1', name: 'Car', mode: 'car', archived: false, createdAt: 'now', updatedAt: 'now' });
+  await driver.runAsync("INSERT INTO journeys (id, title, mode, lifecycle, created_at, vehicle_id) VALUES ('j1', 'Trip', 'car', 'planned', 'now', 'v1'), ('j2', 'Archived', 'car', 'archived', 'now', 'v1'), ('j3', 'Other', 'car', 'planned', 'now', NULL)");
+  const fuel = { id: 'f1', vehicleId: 'v1', journeyId: 'j1', recordedOn: '2027-01-01', odometerKm: 100, liters: 8, amountMinor: 90000, currencyCode: 'INR', createdAt: 'now' };
+  const service = { id: 's1', vehicleId: 'v1', journeyId: 'j1', servicedOn: '2027-01-01', description: 'Repair', createdAt: 'now' };
+  const accessory = { id: 'a1', vehicleId: 'v1', journeyId: 'j1', purchasedOn: '2027-01-01', description: 'Rack', amountMinor: 1200, currencyCode: 'INR', createdAt: 'now' };
+  await repository.addFuel(fuel);
+  await repository.addMaintenance(service);
+  await repository.addAccessory(accessory);
+  assert.equal((await repository.listFuel('v1'))[0].journeyId, 'j1');
+  assert.equal((await repository.listMaintenance('v1'))[0].journeyId, 'j1');
+  assert.equal((await repository.listAccessories('v1'))[0].description, 'Rack');
+  for (const journeyId of ['j2', 'j3', 'missing']) {
+    await assert.rejects(repository.addFuel({ ...fuel, id: `f-${journeyId}`, journeyId }));
+    await assert.rejects(repository.addMaintenance({ ...service, id: `s-${journeyId}`, journeyId }));
+    await assert.rejects(repository.addAccessory({ ...accessory, id: `a-${journeyId}`, journeyId }));
+  }
+  assert.equal((await repository.listFuel('v1')).length, 1);
+  assert.equal((await repository.listMaintenance('v1')).length, 1);
+  assert.equal((await repository.listAccessories('v1')).length, 1);
+});
+
+test('new detours follow queued detours but precede the next planned place', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await initializeJourneySchema(driver);
+  await driver.runAsync("INSERT INTO journeys (id, title, mode, lifecycle, created_at) VALUES ('j1', 'Trip', 'car', 'ongoing', 'now')");
+  await driver.runAsync("INSERT INTO journey_days (id, journey_id, day_number, travel_date, created_at, updated_at) VALUES ('d1', 'j1', 1, '2027-01-01', 'now', 'now')");
+  await driver.runAsync("INSERT INTO journey_day_stops (id, journey_day_id, position, place_name, visit_status, physical_departure_at, stop_type, created_at, updated_at) VALUES ('start', 'd1', 0, 'Start', 'arrived', '2027-01-01T10:00:00Z', 'planned', 'now', 'now'), ('queued', 'd1', 1, 'Detour', 'pending', NULL, 'detour', 'now', 'now'), ('next', 'd1', 2, 'Next', 'pending', NULL, 'planned', 'now', 'now'), ('later', 'd1', 3, 'Detour', 'pending', NULL, 'detour', 'now', 'now')");
+  const repository = new SQLiteItineraryRepository(driver);
+  await repository.addNextStop('d1', 'start', { id: 'new', journeyDayId: 'd1', position: 0, placeName: 'Detour', status: 'pending', isDetour: true, createdAt: 'now', updatedAt: 'now' });
+  assert.deepEqual((await repository.listStops('d1')).map((stop) => stop.id), ['start', 'queued', 'new', 'next', 'later']);
+});
+
+test('multiple places can be arrived before follow-up completion, independently of departure', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await initializeJourneySchema(driver);
+  await driver.runAsync("INSERT INTO journeys (id, title, mode, lifecycle, created_at) VALUES ('visit_j', 'Trip', 'car', 'planned', 'now');");
+  await driver.runAsync("INSERT INTO journey_days (id, journey_id, day_number, travel_date, created_at, updated_at) VALUES ('visit_d', 'visit_j', 1, '2027-01-01', 'now', 'now');");
+  await driver.runAsync("INSERT INTO journey_day_stops (id, journey_day_id, position, place_name, created_at, updated_at) VALUES ('visit_a', 'visit_d', 0, 'A', 'now', 'now'), ('visit_b', 'visit_d', 1, 'B', 'now', 'now');");
+  const repo = new SQLiteItineraryRepository(driver);
+  const arrival = '2027-01-01T10:00:00.000Z';
+  const departure = '2027-01-01T11:00:00.000Z';
+  assert.equal(await repo.updateStopProgress('visit_d', 'visit_a', 'completed', arrival), 'not-found');
+  assert.equal(await repo.updateStopProgress('visit_d', 'visit_a', 'arrived', arrival, { latitude: 0, longitude: 10 }), 'updated');
+  assert.equal(await repo.updateStopProgress('visit_d', 'visit_b', 'arrived', departure), 'updated');
+  assert.equal(await repo.updateStopProgress('visit_d', 'visit_a', 'completed', departure), 'updated');
+  let [first, second] = await repo.listStops('visit_d');
+  assert.equal(first.status, 'completed');
+  assert.equal(first.departedAt, undefined);
+  assert.equal(second.status, 'arrived');
+  assert.equal(await repo.recordDeparture('visit_d', 'visit_a', '2027-01-01T09:00:00.000Z'), false);
+  assert.equal(await repo.recordDeparture('visit_d', 'visit_a', departure), true);
+  assert.equal(await repo.recordDeparture('visit_d', 'visit_a', departure), false);
+  assert.equal(await repo.updateStopProgress('visit_d', 'visit_a', 'arrived', departure), 'updated');
+  [first] = await repo.listStops('visit_d');
+  assert.equal(first.arrivedAt, arrival);
+  assert.equal(first.departedAt, departure);
+  assert.equal(first.arrivedLatitude, 0);
+  await assert.rejects(repo.updateVisitTimes('visit_d', 'visit_a', departure, arrival, departure), /Departure must not precede arrival/);
+  assert.equal(await repo.updateVisitTimes('visit_d', 'visit_a', arrival, '2027-01-01T12:00:00.000Z', departure), true);
+  [first] = await repo.listStops('visit_d');
+  assert.equal(first.departedAt, '2027-01-01T12:00:00.000Z');
+  assert.equal(first.arrivedLatitude, 0);
+});
+
+test('editing a day adds new places while retaining existing place details and associations', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await initializeJourneySchema(driver);
+  await driver.runAsync("INSERT INTO journeys (id, title, mode, lifecycle, created_at) VALUES ('edit_j', 'Trip', 'car', 'planned', 'now');");
+  await driver.runAsync("INSERT INTO journey_days (id, journey_id, day_number, travel_date, created_at, updated_at) VALUES ('edit_d', 'edit_j', 1, '2027-01-01', 'now', 'now');");
+  await driver.runAsync("INSERT INTO journey_day_stops (id, journey_day_id, position, place_name, visit_status, arrived_at, planned_latitude, planned_longitude, created_at, updated_at) VALUES ('edit_s', 'edit_d', 0, 'Existing', 'arrived', '2027-01-01T10:00:00Z', 1, 2, 'now', 'now');");
+  const repo = new SQLiteItineraryRepository(driver);
+  await repo.createItem({ id: 'edit_item', journeyDayId: 'edit_d', journeyDayStopId: 'edit_s', position: 0, kind: 'activity', title: 'Walk', createdAt: 'now', updatedAt: 'now' });
+  const [day] = await repo.listDays('edit_j');
+  const result = await saveJourneyDay(repo, 'edit_j', 'planned', { dayNumber: '1', travelDate: '2027-01-01', stops: [{ placeName: 'New' }, { id: 'edit_s', placeName: 'Existing renamed' }] }, day);
+  assert.equal(result.ok, true);
+  const stops = await repo.listStops('edit_d');
+  assert.deepEqual(stops.map((stop) => stop.placeName), ['New', 'Existing renamed']);
+  assert.equal(stops[1].id, 'edit_s');
+  assert.equal(stops[1].status, 'arrived');
+  assert.equal(stops[1].plannedLatitude, 1);
+  assert.equal((await repo.listItems('edit_d'))[0].journeyDayStopId, 'edit_s');
+});
+
+test('stores and clears planned coordinates and outgoing leg details without changing visit data', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await initializeJourneySchema(driver);
+  await driver.runAsync("INSERT INTO journeys (id, title, mode, lifecycle, created_at) VALUES ('j1', 'Trip', 'car', 'planned', 'now')");
+  await driver.runAsync("INSERT INTO journey_days (id, journey_id, day_number, travel_date, created_at, updated_at) VALUES ('d1', 'j1', 1, '2027-01-01', 'now', 'now')");
+  await driver.runAsync("INSERT INTO journey_day_stops (id, journey_day_id, position, place_name, visit_status, arrived_at, created_at, updated_at) VALUES ('s1', 'd1', 0, 'Place', 'arrived', '2027-01-01T10:00:00Z', 'now', 'now')");
+  const repository = new SQLiteItineraryRepository(driver);
+  await repository.updateStopContent('d1', 's1', 'Place', '', 'now', { plannedLatitude: -8.5, plannedLongitude: 0, plannedLegKm: 20, plannedLegMinutes: 45 });
+  let stop = (await repository.listStops('d1'))[0];
+  assert.equal(stop.plannedLatitude, -8.5);
+  assert.equal(stop.plannedLongitude, 0);
+  assert.equal(stop.plannedLegKm, 20);
+  assert.equal(stop.plannedLegMinutes, 45);
+  assert.equal(stop.arrivedAt, '2027-01-01T10:00:00Z');
+  await repository.updateStopContent('d1', 's1', 'Place', '', 'now', {});
+  stop = (await repository.listStops('d1'))[0];
+  assert.equal(stop.plannedLatitude, undefined);
+  assert.equal(stop.arrivedAt, '2027-01-01T10:00:00Z');
+});
+
+test('adding place planning preserves existing stop associations and visit data', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await driver.execAsync(`CREATE TABLE journey_day_stops (id TEXT PRIMARY KEY, arrived_at TEXT);
+    CREATE TABLE itinerary_items (id TEXT PRIMARY KEY, journey_day_id TEXT);
+    CREATE TABLE expenses (id TEXT PRIMARY KEY, stop_id TEXT REFERENCES journey_day_stops(id) ON DELETE SET NULL);
+    CREATE TABLE media_assets (id TEXT PRIMARY KEY, stop_id TEXT REFERENCES journey_day_stops(id) ON DELETE SET NULL);
+    INSERT INTO journey_day_stops VALUES ('s1', '2027-01-01T10:00:00Z');
+    INSERT INTO expenses VALUES ('e1', 's1'); INSERT INTO media_assets VALUES ('m1', 's1'); PRAGMA user_version = 18;`);
+  await migrateJourneyVersionEighteenToNineteen(driver);
+  const stop = await driver.getFirstAsync("SELECT * FROM journey_day_stops WHERE id = 's1'");
+  assert.equal(stop.arrived_at, '2027-01-01T10:00:00Z');
+  assert.equal(stop.planned_latitude, null);
+  assert.equal((await driver.getFirstAsync("SELECT stop_id FROM expenses WHERE id = 'e1'")).stop_id, 's1');
+  assert.equal((await driver.getFirstAsync("SELECT stop_id FROM media_assets WHERE id = 'm1'")).stop_id, 's1');
+});
+
+test('activities belong to a stop on the same day and survive stop deletion as day activities', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await initializeJourneySchema(driver);
+  await driver.runAsync("INSERT INTO journeys (id, title, mode, lifecycle, created_at) VALUES ('j1', 'Trip', 'car', 'planned', 'now')");
+  await driver.runAsync("INSERT INTO journey_days (id, journey_id, day_number, travel_date, created_at, updated_at) VALUES ('d1', 'j1', 1, '2027-01-01', 'now', 'now'), ('d2', 'j1', 2, '2027-01-02', 'now', 'now')");
+  await driver.runAsync("INSERT INTO journey_day_stops (id, journey_day_id, position, place_name, created_at, updated_at) VALUES ('s1', 'd1', 0, 'Place', 'now', 'now')");
+  const repository = new SQLiteItineraryRepository(driver);
+  const item = { id: 'a1', journeyDayId: 'd1', journeyDayStopId: 's1', position: 0, kind: 'activity', title: 'Walk', createdAt: 'now', updatedAt: 'now' };
+  await repository.createItem(item);
+  await assert.rejects(repository.createItem({ ...item, id: 'a2', journeyDayId: 'd2' }), /selected day/);
+  assert.equal((await repository.listItems('d1'))[0].journeyDayStopId, 's1');
+  await repository.deleteStop('d1', 's1');
+  assert.equal((await repository.listItems('d1'))[0].journeyDayStopId, undefined);
+});
+
+test('adding a confirmed shared place requires a non-archived matching journey and appends it', async (context) => {
+  const driver = new NodeSqliteDriver();
+  context.after(() => driver.close());
+  await initializeJourneySchema(driver);
+  await driver.runAsync("INSERT INTO journeys (id, title, mode, lifecycle, created_at) VALUES ('j1', 'Trip', 'car', 'planned', 'now'), ('j2', 'Other', 'car', 'archived', 'now')");
+  await driver.runAsync("INSERT INTO journey_days (id, journey_id, day_number, travel_date, created_at, updated_at) VALUES ('d1', 'j1', 1, '2027-01-01', 'now', 'now'), ('d2', 'j2', 1, '2027-01-01', 'now', 'now')");
+  const repository = new SQLiteItineraryRepository(driver);
+  const stop = { id: 's1', journeyDayId: 'd1', position: 99, placeName: 'Shared', status: 'pending', isDetour: false, plannedLatitude: 1, plannedLongitude: 2, createdAt: 'now', updatedAt: 'now' };
+  await assert.rejects(repository.appendPlannedStop('j2', 'd1', stop));
+  await assert.rejects(repository.appendPlannedStop('j2', 'd2', { ...stop, journeyDayId: 'd2' }));
+  await repository.appendPlannedStop('j1', 'd1', stop);
+  const [saved] = await repository.listStops('d1');
+  assert.equal(saved.position, 0);
+  assert.equal(saved.plannedLatitude, 1);
+  assert.equal(saved.plannedLongitude, 2);
 });
 
 test('migrates version-one journeys without changing IDs, fields, or rows', async (context) => {
@@ -179,6 +360,13 @@ test('migrates populated version-two journeys and rolls back incomplete version-
   assert.equal(await driver.getFirstAsync("SELECT name FROM sqlite_master WHERE name = 'journey_days';"), null);
 
   await migrateJourneyVersionTwoToThree(driver);
+  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 3);
+  await driver.runAsync("INSERT INTO journey_days (id, journey_id, day_number, travel_date, created_at, updated_at) VALUES ('old_day', 'jrn_kept', 1, '2027-01-01', 'now', 'now');");
+  await driver.runAsync("INSERT INTO itinerary_items (id, journey_day_id, position, kind, title, created_at, updated_at) VALUES ('old_item', 'old_day', 0, 'stop', 'Fuel', 'now', 'now');");
+  await driver.runAsync("DELETE FROM journey_days WHERE id = 'old_day';");
+  assert.equal(await driver.getFirstAsync("SELECT id FROM itinerary_items WHERE id = 'old_item';"), null);
+  await assert.rejects(driver.runAsync("INSERT INTO journey_days (id, journey_id, day_number, travel_date, created_at, updated_at) VALUES ('orphan', 'missing', 1, '2027-01-01', 'now', 'now');"), /FOREIGN KEY constraint failed/);
+  await initializeJourneySchema(driver);
   const day = { id: 'day_1', journeyId: 'jrn_kept', dayNumber: 1, travelDate: '2027-01-01', createdAt: 'now', updatedAt: 'now' };
   const repository = new SQLiteItineraryRepository(driver);
   await repository.createDay(day);
@@ -206,6 +394,7 @@ test('migrates populated itinerary data to v4 and retains vehicle history and jo
   assert.equal((await driver.getFirstAsync("SELECT id FROM journey_days WHERE id = 'day_v4';")).id, 'day_v4');
   assert.equal((await driver.getFirstAsync("SELECT title FROM itinerary_items WHERE id = 'itm_v4';")).title, 'Stop');
 
+  await initializeJourneySchema(driver);
   const repository = new SQLiteVehicleRepository(driver);
   await repository.createVehicle({ id: 'veh_1', name: 'Tourer', mode: 'motorcycle', archived: false, createdAt: 'now', updatedAt: 'now' });
   assert.equal(await repository.associateJourney('jrn_v4', 'veh_1'), true);
@@ -267,6 +456,7 @@ test('migrates v4 expense schema and preserves expenses when a day is deleted', 
   const retained = await driver.getFirstAsync("SELECT journey_id, journey_day_id, amount_minor FROM expenses WHERE id = 'exp_1';");
   assert.deepEqual({ ...retained }, { journey_id: 'jrn_exp', journey_day_id: null, amount_minor: 1299 });
   assert.equal((await driver.getFirstAsync("SELECT vehicle_id FROM journeys WHERE id = 'jrn_exp';")).vehicle_id, 'veh_exp');
+  await initializeJourneySchema(driver);
   const expenseRepository = new SQLiteExpenseRepository(driver);
   const loadedExpenses = await expenseRepository.listExpenses('jrn_exp');
   assert.equal(loadedExpenses[0].journeyDayId, undefined);
@@ -318,13 +508,16 @@ test('migrates v5 to journal schema and preserves entries when a day is deleted'
   assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 6);
   assert.equal((await driver.getFirstAsync("SELECT amount_minor FROM expenses WHERE id = 'exp_keep';")).amount_minor, 100);
 
+  await driver.runAsync("INSERT INTO journal_entries (id, journey_id, journey_day_id, entry_date, body, created_at, updated_at) VALUES ('old_entry', 'jrn_journal', 'day_journal', '2027-01-01', 'Original', 'now', 'now');");
+  await initializeJourneySchema(driver);
+  assert.equal((await driver.getFirstAsync("SELECT body FROM journal_entries WHERE id = 'old_entry';")).body, 'Original');
   const repository = new SQLiteJournalRepository(driver);
   await repository.createEntry({ id: 'jnl_1', journeyId: 'jrn_journal', journeyDayId: 'day_journal', entryDate: '2027-01-01', title: 'First morning', body: 'A quiet road.', createdAt: 'now', updatedAt: 'now' });
   await assert.rejects(repository.createEntry({ id: 'jnl_bad', journeyId: 'jrn_journal2', journeyDayId: 'day_journal', entryDate: '2027-01-01', body: 'Wrong journey', createdAt: 'now', updatedAt: 'now' }), /FOREIGN KEY constraint failed/);
   await driver.runAsync("DELETE FROM journey_days WHERE id = 'day_journal';");
-  const saved = await repository.listEntries('jrn_journal');
-  assert.equal(saved[0].journeyDayId, undefined);
-  assert.equal(saved[0].body, 'A quiet road.');
+  const saved = (await repository.listEntries('jrn_journal')).find((entry) => entry.id === 'jnl_1');
+  assert.equal(saved.journeyDayId, undefined);
+  assert.equal(saved.body, 'A quiet road.');
 });
 
 test('migrates v6 to GPS tables and retains session points after day deletion', async (context) => {
@@ -386,10 +579,9 @@ test('migrates v8 to media metadata with safe journey associations and day unlin
   await driver.runAsync(`INSERT INTO media_assets (id, journey_id, journey_day_id, journal_entry_id, media_type, provenance, managed_relative_path, file_name, tags_json, created_at, updated_at)
     VALUES ('media_1', 'jrn_media', 'day_media', 'entry_media', 'photo', 'managed_highlight', 'journeys/jrn_media/highlights/pic.jpg', 'pic.jpg', '["coast"]', 'now', 'now');`);
   await driver.runAsync("INSERT INTO expenses (id, journey_id, category, amount_minor, currency_code, spent_on, created_at, updated_at) VALUES ('expense_receipt', 'jrn_media', 'food', 500, 'INR', '2027-01-01', 'now', 'now');");
-  const mediaRepository = new SQLiteMediaRepository(driver);
-  await mediaRepository.save({ id: 'receipt_1', journeyId: 'jrn_media', expenseId: 'expense_receipt', mediaType: 'receipt', provenance: 'document_reference', sourceUri: 'content://receipt', fileName: 'receipt.pdf', tags: [], availability: 'available', createdAt: 'now', updatedAt: 'now' });
+  await driver.runAsync("INSERT INTO media_assets (id, journey_id, expense_id, media_type, provenance, source_uri, file_name, tags_json, created_at, updated_at) VALUES ('receipt_1', 'jrn_media', 'expense_receipt', 'receipt', 'document_reference', 'content://receipt', 'receipt.pdf', '[]', 'now', 'now');");
   assert.equal((await driver.getFirstAsync("SELECT receipt_media_id FROM expenses WHERE id = 'expense_receipt';")).receipt_media_id, 'receipt_1');
-  assert.equal(await mediaRepository.removeAssociation('receipt_1', 'jrn_media'), true);
+  await driver.runAsync("DELETE FROM media_assets WHERE id = 'receipt_1' AND journey_id = 'jrn_media';");
   assert.equal((await driver.getFirstAsync("SELECT receipt_media_id FROM expenses WHERE id = 'expense_receipt';")).receipt_media_id, null);
   await assert.rejects(driver.runAsync(`INSERT INTO media_assets (id, journey_id, journey_day_id, media_type, provenance, source_uri, file_name, created_at, updated_at)
     VALUES ('media_bad', 'jrn_media', 'day_other_media', 'photo', 'gallery_reference', 'content://photo', 'bad.jpg', 'now', 'now');`), /same journey/);
@@ -397,14 +589,15 @@ test('migrates v8 to media metadata with safe journey associations and day unlin
   const kept = await driver.getFirstAsync("SELECT journey_day_id, managed_relative_path FROM media_assets WHERE id = 'media_1';");
   assert.equal(kept.journey_day_id, null);
   assert.equal(kept.managed_relative_path, 'journeys/jrn_media/highlights/pic.jpg');
-  await driver.runAsync("INSERT INTO gps_sessions (id, journey_id, state, started_at, created_at, updated_at) VALUES ('gps_migrate', 'jrn_media', 'paused', 'now', 'now', 'now');");
+  await driver.runAsync("INSERT INTO gps_sessions (id, journey_id, state, started_at, created_at, updated_at) VALUES ('gps_migrate', 'jrn_media', 'paused', '2027-01-01T10:00:00Z', 'now', 'now');");
   await driver.runAsync("INSERT INTO gps_track_points (id, session_id, sequence_number, recorded_at, latitude, longitude) VALUES ('gps_point_migrate', 'gps_migrate', 0, 'now', 1, 2);");
   await migrateJourneyVersionTenToEleven(driver);
-  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 18);
+  assert.equal((await driver.getFirstAsync('PRAGMA user_version;')).user_version, 11);
+  await initializeJourneySchema(driver);
   assert.equal((await driver.getFirstAsync("SELECT active_segment_number FROM gps_sessions WHERE id = 'gps_migrate';")).active_segment_number, 0);
   assert.equal((await driver.getFirstAsync("SELECT segment_number FROM gps_track_points WHERE id = 'gps_point_migrate';")).segment_number, 0);
   const trackingRepository = new SQLiteTrackingRepository(driver);
-  assert.equal(await trackingRepository.setState('gps_migrate', 'paused', 'recording', 'later'), true);
+  assert.equal(await trackingRepository.setState('gps_migrate', 'paused', 'recording', '2027-01-01T10:10:00Z'), true);
   assert.equal((await driver.getFirstAsync("SELECT active_segment_number FROM gps_sessions WHERE id = 'gps_migrate';")).active_segment_number, 1);
   const point = { id: 'gps_point_next', sessionId: 'gps_migrate', sequenceNumber: 1, recordedAt: 'later', latitude: 2, longitude: 3 };
   assert.equal(await trackingRepository.addPoint({ ...point, segmentNumber: 0 }), false);

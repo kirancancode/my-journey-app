@@ -17,9 +17,9 @@ Lifecycle status makes the journal useful for both upcoming and completed travel
 - Support the lifecycle values Draft, Planned, Ongoing, Completed, and Archived.
 - Provide explicit user actions for valid lifecycle transitions.
 - Allow users to complete an ongoing journey and reopen a completed journey.
-- Derive Planned/Ongoing display from journey start date and ongoing place status. A past, uncompleted journey stays incomplete until the user explicitly marks it Completed.
-- Show counted Ongoing, Planned, and Completed journey sections; allow at most one ongoing place across journeys.
-- Permit a Draft journey to start directly as Ongoing for an unplanned journey.
+- Derive Planned/Ongoing display from journey start date and lifecycle; a recorded Started event moves a journey to Ongoing, while multiple places may independently remain Arrived.
+- Show counted Ongoing, Planned, and Completed journey sections; journey completion is independent of place follow-up completion.
+- Permit a Draft journey to start directly as Ongoing for an unplanned journey; the Started endpoint action also begins the journey.
 - Permit an unfinished Draft, Planned, or Ongoing journey to be Archived; permit Completed to be Archived.
 - Keep archived records in local storage and visible in the journey list with an Archived status.
 - Preserve journey identity and creation timestamp when status changes.
@@ -40,7 +40,7 @@ Completed journeys can be reopened as Ongoing. A reopened journey is shown as Pl
 
 ## Out of scope
 
-GPS start/stop behavior, automatic completion based on elapsed dates, start/end timestamps, planned/actual route or distance, deleting records, unarchiving, status history, dashboard counts, upcoming notifications, synchronization, and export changes.
+Automatic completion based on elapsed dates, deleting records, unarchiving, status history, dashboard counts, upcoming notifications, synchronization, and export changes. A Started-to-Reached event duration is separate from GPS tracking-session time.
 
 ## User stories
 
@@ -58,7 +58,7 @@ GPS start/stop behavior, automatic completion based on elapsed dates, start/end 
 - FR-JLC-005: Archived journeys shall remain stored and visible in the list with Archived status.
 - FR-JLC-006: The application shall migrate existing version-1 databases to version 2 without losing or silently changing journey rows.
 - FR-JLC-007: Migration failure shall leave the prior version-1 database usable and unchanged.
-- FR-JLC-008: The journey list shall derive Planned/Ongoing display using journey start date and ongoing place status, while explicit Completed remains user-controlled.
+- FR-JLC-008: The journey list shall derive Planned/Ongoing display using journey start date and lifecycle; multiple arrived places do not block later arrivals or require place follow-up completion.
 - FR-JLC-009: An uncompleted journey shall not be auto-completed when its scheduled dates pass.
 - FR-JLC-010: The Ongoing, Planned, and Completed journey sections shall display their respective journey counts.
 

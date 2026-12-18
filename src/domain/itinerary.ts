@@ -98,15 +98,36 @@ export interface JourneyDayDraftInput {
   stops?: JourneyDayStopDraftInput[];
 }
 
-export type JourneyDayStopStatus = 'pending' | 'ongoing' | 'completed';
-export interface JourneyDayStop { id: string; journeyDayId: string; position: number; placeName: string; notes?: string; status: JourneyDayStopStatus; isDetour: boolean; arrivedAt?: string; departedAt?: string; arrivedLatitude?: number; arrivedLongitude?: number; completedLatitude?: number; completedLongitude?: number; createdAt: string; updatedAt: string }
+export type JourneyDayStopStatus = 'pending' | 'arrived' | 'completed';
+export interface JourneyDayStop { id: string; journeyDayId: string; position: number; placeName: string; notes?: string; status: JourneyDayStopStatus; isDetour: boolean; plannedLatitude?: number; plannedLongitude?: number; plannedLegKm?: number; plannedLegMinutes?: number; arrivedAt?: string; departedAt?: string; arrivedLatitude?: number; arrivedLongitude?: number; completedLatitude?: number; completedLongitude?: number; createdAt: string; updatedAt: string }
 export interface JourneyDayStopDraftInput { id?: string; placeName: string; isDetour?: boolean }
+
+export interface PlacePlanning { plannedLatitude?: number; plannedLongitude?: number; plannedLegKm?: number; plannedLegMinutes?: number }
+
+export function summarizePlannedLegs(stops: readonly JourneyDayStop[]): { kilometers?: number; minutes?: number } {
+  let kilometers: number | undefined;
+  let minutes: number | undefined;
+  for (const stop of stops) {
+    if (stop.plannedLegKm !== undefined) kilometers = (kilometers ?? 0) + stop.plannedLegKm;
+    if (stop.plannedLegMinutes !== undefined) minutes = (minutes ?? 0) + stop.plannedLegMinutes;
+  }
+  return { ...(kilometers !== undefined ? { kilometers } : {}), ...(minutes !== undefined ? { minutes } : {}) };
+}
+
+export function validatePlacePlanning(input: { latitude: string; longitude: string; kilometers: string; minutes: string }): { value?: PlacePlanning; error?: string } {
+  const parse = (value: string) => value.trim() === '' ? undefined : Number(value.trim());
+  const latitude = parse(input.latitude), longitude = parse(input.longitude), kilometers = parse(input.kilometers), minutes = parse(input.minutes);
+  if ((latitude === undefined) !== (longitude === undefined) || (latitude !== undefined && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) || (longitude !== undefined && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180))) return { error: 'Enter both valid latitude and longitude, or leave both blank.' };
+  if (kilometers !== undefined && (!Number.isFinite(kilometers) || kilometers < 0)) return { error: 'Enter a non-negative planned distance.' };
+  if (minutes !== undefined && (!Number.isFinite(minutes) || minutes < 0)) return { error: 'Enter a non-negative planned duration.' };
+  return { value: { ...(latitude !== undefined ? { plannedLatitude: latitude, plannedLongitude: longitude } : {}), ...(kilometers !== undefined ? { plannedLegKm: kilometers } : {}), ...(minutes !== undefined ? { plannedLegMinutes: minutes } : {}) } };
+}
 
 export function placeLegMetrics(
   previous: Pick<JourneyDayStop, 'departedAt'>,
   next: Pick<JourneyDayStop, 'arrivedAt'>,
   sessions: readonly TrackingSession[],
-  dayId: string,
+  dayId?: string,
 ): { kilometers?: number; seconds?: number } | undefined {
   const start = Date.parse(previous.departedAt ?? '');
   const end = Date.parse(next.arrivedAt ?? '');
@@ -115,7 +136,7 @@ export function placeLegMetrics(
   let distanceMeters = 0;
   let hasGpsDistance = false;
   for (const session of sessions) {
-    if (session.journeyDayId && session.journeyDayId !== dayId) continue;
+    if (dayId && session.journeyDayId && session.journeyDayId !== dayId) continue;
     const points = session.points.filter((point) => {
       const recordedAt = Date.parse(point.recordedAt);
       return recordedAt >= start && recordedAt <= end;
@@ -135,10 +156,10 @@ export function placeLegMetrics(
 }
 
 export function stopNextActionAnchor(stops: readonly JourneyDayStop[]): JourneyDayStop | undefined {
-  const ongoingIndex = stops.findIndex((stop) => stop.status === 'ongoing');
-  if (ongoingIndex < 0) return undefined;
-  let anchor = stops[ongoingIndex]!;
-  for (let index = ongoingIndex + 1; index < stops.length && stops[index]?.isDetour; index += 1) {
+  const visitedIndex = stops.findLastIndex((stop) => stop.status !== 'pending');
+  if (visitedIndex < 0 || !stops[visitedIndex]?.departedAt) return undefined;
+  let anchor = stops[visitedIndex]!;
+  for (let index = visitedIndex + 1; index < stops.length && stops[index]?.isDetour && stops[index]?.status === 'pending'; index += 1) {
     anchor = stops[index]!;
   }
   return anchor;
@@ -158,6 +179,7 @@ export interface ValidatedJourneyDayInput {
 export interface ItineraryItem {
   id: string;
   journeyDayId: string;
+  journeyDayStopId?: string;
   position: number;
   kind: ItineraryItemKind;
   title: string;

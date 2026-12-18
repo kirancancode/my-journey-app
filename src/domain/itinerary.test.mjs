@@ -1,6 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { journeyDaysForDisplay, mergeTimelineEntries, nextJourneyDayDefaults, placeLegMetrics, stopNextActionAnchor, validateItineraryItem, validateJourneyDay } from './itinerary.ts';
+import { journeyDaysForDisplay, mergeTimelineEntries, nextJourneyDayDefaults, placeLegMetrics, stopNextActionAnchor, summarizePlannedLegs, validateItineraryItem, validateJourneyDay, validatePlacePlanning } from './itinerary.ts';
+import { formatItineraryEventTime } from './dates.ts';
+
+test('shows local arrival date only when different from the itinerary day', () => {
+  const arrival = new Date(2026, 11, 16, 7, 0).toISOString();
+  assert.equal(formatItineraryEventTime(arrival, '2026-12-16'), '07:00 am');
+  assert.equal(formatItineraryEventTime(arrival, '2026-12-15'), '16-12-2026, 07:00 am');
+  assert.equal(formatItineraryEventTime(new Date(2026, 11, 16, 12, 5).toISOString(), '2026-12-16'), '12:05 pm');
+});
+
+test('validates paired place coordinates and nonnegative outgoing leg values', () => {
+  assert.deepEqual(validatePlacePlanning({ latitude: '0', longitude: '-180', kilometers: '12.5', minutes: '90' }).value, { plannedLatitude: 0, plannedLongitude: -180, plannedLegKm: 12.5, plannedLegMinutes: 90 });
+  assert.ok(validatePlacePlanning({ latitude: '1', longitude: '', kilometers: '', minutes: '' }).error);
+  assert.ok(validatePlacePlanning({ latitude: '91', longitude: '0', kilometers: '', minutes: '' }).error);
+  assert.ok(validatePlacePlanning({ latitude: '', longitude: '', kilometers: '-1', minutes: '' }).error);
+});
+
+test('aggregates recorded planned leg values independently', () => {
+  assert.deepEqual(summarizePlannedLegs([{ plannedLegKm: 10 }, { plannedLegMinutes: 45 }, { plannedLegKm: 2, plannedLegMinutes: 15 }]), { kilometers: 12, minutes: 60 });
+  assert.deepEqual(summarizePlannedLegs([{ plannedLegMinutes: 0 }]), { minutes: 0 });
+  assert.deepEqual(summarizePlannedLegs([]), {});
+});
 
 test('validates and normalizes journey day details', () => {
   const result = validateJourneyDay({
@@ -46,6 +67,8 @@ test('rejects invalid day number/date, excessive destination, and negative dista
       '2028-03-01',
       '2028-03-02',
     ]);
+    assert.deepEqual(journeyDaysForDisplay(days, '2028-03-01').map((day) => day.id), ['day-1', 'day-2']);
+    assert.deepEqual(days.map((day) => day.travelDate), ['2028-02-28', '2028-02-29']);
   });
 
   test('derives the schedule start from the earliest numbered day when no start date is configured', () => {
@@ -71,11 +94,12 @@ test('rejects invalid day number/date, excessive destination, and negative dista
       ]);
     });
 
-    test('shows the add-next anchor only for an ongoing place and after its queued detours', () => {
-      const stop = (id, status, isDetour = false) => ({ id, journeyDayId: 'day-1', position: 0, placeName: id, status, isDetour, createdAt: '', updatedAt: '' });
+    test('shows the add-next anchor after departure and queued detours', () => {
+      const stop = (id, status, isDetour = false, departedAt) => ({ id, journeyDayId: 'day-1', position: 0, placeName: id, status, isDetour, departedAt, createdAt: '', updatedAt: '' });
       assert.equal(stopNextActionAnchor([stop('planned', 'pending')]), undefined);
-      assert.equal(stopNextActionAnchor([stop('current', 'ongoing'), stop('detour-1', 'pending', true), stop('detour-2', 'pending', true), stop('planned', 'pending')])?.id, 'detour-2');
-      assert.equal(stopNextActionAnchor([stop('current', 'ongoing'), stop('planned', 'pending')])?.id, 'current');
+      assert.equal(stopNextActionAnchor([stop('current', 'arrived'), stop('planned', 'pending')]), undefined);
+      assert.equal(stopNextActionAnchor([stop('current', 'arrived', false, 'now'), stop('detour-1', 'pending', true), stop('detour-2', 'pending', true), stop('planned', 'pending')])?.id, 'detour-2');
+      assert.equal(stopNextActionAnchor([stop('current', 'completed', false, 'now'), stop('planned', 'pending')])?.id, 'current');
     });
 
     test('computes GPS distance and departure-to-arrival duration only from available data', () => {

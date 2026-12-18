@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { File } from 'expo-file-system';
+import { DismissibleNotice } from '../shared/DismissibleNotice';
 import type { JourneySummary } from '../../domain/journey.ts';
 import type { MediaAsset } from '../../domain/media.ts';
 import type { MediaRepository } from '../../infrastructure/sqlite/SQLiteMediaRepository.ts';
@@ -80,7 +81,7 @@ export function JourneyMediaScreen({ journey, repository, itinerary, onBack }: {
       <View style={styles.dayOptions}><Pressable onPress={() => setSelectedDayId('')} style={[styles.dayChip, !selectedDayId && styles.dayChipSelected]}><Text style={styles.dayText}>Journey</Text></Pressable>{days.map((day) => <Pressable key={day.id} onPress={() => setSelectedDayId(day.id)} style={[styles.dayChip, selectedDayId === day.id && styles.dayChipSelected]}><Text style={styles.dayText}>Day {day.dayNumber}</Text></Pressable>)}</View>
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => void add()} style={styles.button}><Text style={styles.buttonText}>{busy ? 'Working…' : 'Choose photos or videos'}</Text></Pressable>
     </>}
-    {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
+    <DismissibleNotice message={notice} textStyle={styles.notice} onDismiss={() => setNotice('')} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {!loading ? <Text style={styles.copy}>Photos {assets.filter((item) => item.mediaType === 'photo').length} · Videos {assets.filter((item) => item.mediaType === 'video').length}</Text> : null}
     {loading ? <ActivityIndicator color={COLORS.terracotta} style={{ marginTop: 20 }} /> : assets.length === 0 ? <View style={styles.card}><Text style={styles.copy}>No selected media is associated with this journey.</Text></View> : <>

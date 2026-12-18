@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { File } from 'expo-file-system';
+import { DismissibleNotice } from '../shared/DismissibleNotice';
 import type { JourneySummary } from '../../domain/journey.ts';
 import { toGeoJson, toGpx, toGeoJsonTrack, toGpxTrack } from '../../domain/route.ts';
 import { formatMinorAmount } from '../../domain/money.ts';
@@ -109,7 +110,7 @@ export function JourneyShareScreen({ journey, itinerary, expenses, journal, rout
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => void exportPdf()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Save PDF summary</Text></Pressable>
       <Text style={styles.disclosure}>Package data is not encrypted. Only the selected managed highlight files are added.</Text>
     </>}
-    {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
+    <DismissibleNotice message={notice} textStyle={styles.notice} onDismiss={() => setNotice('')} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </ScrollView>;
 }

@@ -12,6 +12,8 @@ After saving a journey, a traveler may need to correct its title, mode, descript
 
 Lets users maintain accurate journey details locally throughout a journey's non-Archived lifecycle.
 
+The journey form offers an optional vehicle selector. New associations require an active vehicle; an existing archived association remains visible and can be retained. Changing or clearing an association is blocked when journey-linked odometer, fuel, or maintenance records exist, preserving their vehicle history.
+
 ## Scope
 
 - Open any non-Archived journey from its details screen for editing.

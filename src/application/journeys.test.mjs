@@ -16,6 +16,19 @@ test('creates a Draft record and returns success only after repository completio
     plannedStartDate: '2027-05-12',
   });
 
+  test('preserves selected vehicle for journey creation and allows clearing it on edit', async () => {
+    let created;
+    let updated;
+    const repository = {
+      async create(journey) { created = journey; },
+      async updateDetails(_id, _lifecycle, fields) { updated = fields; return true; },
+    };
+    assert.equal((await createJourney(repository, { title: 'Trip', mode: 'car', vehicleId: 'veh_1' })).ok, true);
+    assert.equal(created.vehicleId, 'veh_1');
+    assert.equal((await updateJourney(repository, 'jrn_1', 'draft', { title: 'Trip', mode: 'car', vehicleId: null })).ok, true);
+    assert.equal(updated.vehicleId, null);
+  });
+
   assert.equal(result.ok, true);
   assert.equal(stored.length, 1);
   assert.equal(stored[0].title, 'Highlands');
@@ -143,9 +156,14 @@ test('derives planned and incomplete sections from the journey start and active 
   assert.equal(journeySectionLifecycle(journey, false, '2028-05-09'), 'planned');
   assert.equal(journeySectionLifecycle(journey, false, '2028-05-10'), 'ongoing');
   assert.equal(journeySectionLifecycle({ ...journey, plannedStartDate: '2028-05-01' }, false, '2028-05-10'), 'ongoing');
+  assert.equal(journeySectionLifecycle({ ...journey, startedAt: '2028-05-09T08:00:00Z' }, false, '2028-05-09'), 'ongoing');
   assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed' }, false, '2028-05-10'), 'completed');
-  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed' }, true, '2028-05-10'), 'ongoing');
+  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed' }, true, '2028-05-10'), 'completed');
+  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'archived', startedAt: '2028-05-09T08:00:00Z' }, false, '2028-05-09'), 'archived');
   assert.equal(journeySectionLifecycle({ lifecycle: 'ongoing', plannedStartDate: '2028-05-20' }, false, '2028-05-10'), 'planned');
+  assert.equal(journeySectionLifecycle({ ...journey, startedAt: '2028-05-09T10:00:00Z' }, false, '2028-05-09'), 'ongoing');
+  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'archived', startedAt: '2028-05-09T10:00:00Z' }, false, '2028-05-09'), 'archived');
+  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed', startedAt: '2028-05-09T10:00:00Z' }, false, '2028-05-09'), 'completed');
 });
 
 test('duplicates only basic journey details into a new Draft within the title limit', async () => {

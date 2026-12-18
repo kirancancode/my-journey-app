@@ -18,13 +18,15 @@ Creates the first useful unit of the lifetime travel journal and validates the p
 
 - Create a journey with title and travel mode; optional description and planned start date.
 - New records begin in Draft lifecycle state.
+- Journeys may store independent From/To endpoint names; the To value initially follows From and can be edited separately.
+- A new journey may optionally select an active vehicle; journeys without a vehicle continue to use their selected travel mode.
 - List locally saved journeys in a simple most-recently-created ordering.
 - Validate input and report persistence errors without losing the entered form during the current flow where feasible.
 - Works without network access.
 
 ## Out of scope
 
-Editing, deleting, duplicating, lifecycle transitions beyond initial Draft, planned/ongoing/completed/archive flows, dates beyond optional planned start, stops, maps, GPS, vehicles, itinerary, expenses, journal/media, dashboard, search/filter, sync, and export/import.
+Search/filter, sync, and export/import.
 
 ## User stories
 
@@ -44,6 +46,10 @@ Editing, deleting, duplicating, lifecycle transitions beyond initial Draft, plan
 - FR-JRN-008: If persistence fails, the application shall report failure and keep the user-provided form values available for retry where feasible.
 - FR-JRN-009: The journey list shall order records by creation time, newest first, with a deterministic tie-breaker.
 - FR-JRN-016: Journey start date and local time shall use the shared calendar/time selector, default to the current local date and time, and persist in SQLite.
+- FR-JRN-017: The journey form shall save optional From and To endpoint names independently, defaulting To to From until edited.
+- FR-JRN-018: The Started event shall save its local event time and available GPS position; recording a first Started event moves a Draft or Planned journey to Ongoing.
+- FR-JRN-019: The final Reached event shall save its local event time and available GPS position and move an Ongoing journey to Completed. Correcting a saved event time shall retain its captured GPS location.
+- FR-JRN-020: Journey endpoints and event details shall be journey-owned and persist independently of itinerary-day creation, ordering, and deletion.
 
 ## Non-functional requirements
 
