@@ -67,6 +67,8 @@ test('rejects invalid day number/date, excessive destination, and negative dista
       '2028-03-01',
       '2028-03-02',
     ]);
+    assert.deepEqual(journeyDaysForDisplay(days, '2028-03-01').map((day) => day.id), ['day-1', 'day-2']);
+    assert.deepEqual(days.map((day) => day.travelDate), ['2028-02-28', '2028-02-29']);
   });
 
   test('derives the schedule start from the earliest numbered day when no start date is configured', () => {

@@ -2,6 +2,10 @@ import { placeLegMetrics, type JourneyDayStop } from './itinerary.ts';
 import type { TrackingSession } from './tracking.ts';
 import { calculateTrackDistance } from './tracking.ts';
 
+export function actualMetricStops(stops: readonly JourneyDayStop[]): JourneyDayStop[] {
+  return stops.filter((stop) => stop.status !== 'pending');
+}
+
 export function summarizeDayTransit(stops: readonly JourneyDayStop[], sessions: readonly TrackingSession[], dayId: string, nextDayStop?: JourneyDayStop, previousDayStop?: JourneyDayStop): { kilometers?: number; seconds?: number } {
   let kilometers: number | undefined;
   let seconds: number | undefined;

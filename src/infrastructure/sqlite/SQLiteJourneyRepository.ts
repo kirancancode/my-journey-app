@@ -32,6 +32,12 @@ interface JourneyRow {
   elapsed_seconds: number | null;
 }
 
+interface VehicleOdometerObservation {
+  recorded_on: string;
+  recorded_time: string | null;
+  kilometers: number;
+}
+
 const JOURNEY_SELECT = `SELECT j.id, j.title, j.mode, j.description, j.lifecycle, j.created_at, j.planned_start_date, j.planned_start_time, j.vehicle_id,
   j.start_location, j.end_location, j.started_at, j.started_latitude, j.started_longitude, j.reached_at, j.reached_latitude, j.reached_longitude, j.opening_odometer_km, j.closing_odometer_km,
   COALESCE(j.planned_start_date, (SELECT MIN(d.travel_date) FROM journey_days d WHERE d.journey_id = j.id)) AS journey_start_date,
@@ -232,6 +238,41 @@ export class SQLiteJourneyRepository implements JourneyRepository {
       const eventType = isStart ? 'journey_start' : 'journey_end';
       const date = localDateTime?.date ?? timestamp.slice(0, 10);
       const time = localDateTime?.time ?? timestamp.slice(11, 16);
+      const currentOdometerKm = isStart ? current.opening_odometer_km : current.closing_odometer_km;
+      const effectiveOdometerKm = odometerKm ?? currentOdometerKm;
+      if (effectiveOdometerKm != null && current.vehicle_id) {
+        const vehicle = await this.database.getFirstAsync<{ is_archived: number }>(
+          'SELECT is_archived FROM vehicles WHERE id = ?;',
+          current.vehicle_id,
+        );
+        if (!vehicle || vehicle.is_archived !== 0) {
+          outcome = 'invalid';
+          return;
+        }
+        const observations = await this.database.getAllAsync<VehicleOdometerObservation>(
+          `SELECT recorded_on, recorded_time, kilometers FROM odometer_records
+             WHERE vehicle_id = ? AND NOT (journey_id IS ? AND event_type = ?)
+           UNION ALL
+           SELECT recorded_on, recorded_time, odometer_km AS kilometers FROM fuel_records WHERE vehicle_id = ?
+           UNION ALL
+           SELECT serviced_on AS recorded_on, serviced_time AS recorded_time, odometer_km AS kilometers
+             FROM maintenance_records WHERE vehicle_id = ? AND odometer_km IS NOT NULL;`,
+          current.vehicle_id, id, eventType, current.vehicle_id, current.vehicle_id,
+        );
+        const orderedObservations = observations.sort((left, right) =>
+          left.recorded_on.localeCompare(right.recorded_on)
+          || (left.recorded_time ?? '').localeCompare(right.recorded_time ?? ''));
+        const compareWithEventTime = (item: VehicleOdometerObservation) =>
+          item.recorded_on.localeCompare(date)
+          || (item.recorded_time ?? '').localeCompare(time);
+        const previous = orderedObservations.filter((item) => compareWithEventTime(item) <= 0).at(-1);
+        const next = orderedObservations.find((item) => compareWithEventTime(item) > 0);
+        if ((previous && effectiveOdometerKm < previous.kilometers)
+          || (next && effectiveOdometerKm > next.kilometers)) {
+          outcome = 'invalid';
+          return;
+        }
+      }
       const lifecycle = isStart && !current.started_at && !current.reached_at && ['draft', 'planned', 'completed'].includes(current.lifecycle)
         ? 'ongoing'
         : !isStart && current.lifecycle === 'ongoing' ? 'completed' : current.lifecycle;
@@ -239,17 +280,17 @@ export class SQLiteJourneyRepository implements JourneyRepository {
         `UPDATE journeys SET lifecycle = ?, ${isStart ? 'started_at' : 'reached_at'} = ?,
           ${isStart ? 'started_latitude' : 'reached_latitude'} = COALESCE(?, ${isStart ? 'started_latitude' : 'reached_latitude'}),
           ${isStart ? 'started_longitude' : 'reached_longitude'} = COALESCE(?, ${isStart ? 'started_longitude' : 'reached_longitude'}),
-          ${isStart ? 'opening_odometer_km' : 'closing_odometer_km'} = COALESCE(?, ${isStart ? 'opening_odometer_km' : 'closing_odometer_km'})
+          ${isStart ? 'opening_odometer_km' : 'closing_odometer_km'} = ?
          WHERE id = ?;`,
-        lifecycle, timestamp, coordinates?.latitude ?? null, coordinates?.longitude ?? null, odometerKm ?? null, id,
+        lifecycle, timestamp, coordinates?.latitude ?? null, coordinates?.longitude ?? null, effectiveOdometerKm, id,
       );
-      if (odometerKm !== undefined && current.vehicle_id) {
+      if (effectiveOdometerKm != null && current.vehicle_id) {
         await this.database.runAsync(
           `INSERT INTO odometer_records (id, vehicle_id, journey_id, recorded_on, recorded_time, kilometers, created_at, event_type)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(journey_id, event_type) WHERE journey_id IS NOT NULL AND event_type IN ('journey_start', 'journey_end')
            DO UPDATE SET recorded_on = excluded.recorded_on, recorded_time = excluded.recorded_time, kilometers = excluded.kilometers, created_at = excluded.created_at;`,
-          `odo_${id}_${eventType}`, current.vehicle_id, id, date, time, odometerKm, timestamp, eventType,
+          `odo_${id}_${eventType}`, current.vehicle_id, id, date, time, effectiveOdometerKm, timestamp, eventType,
         );
       }
       outcome = 'updated';

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { JourneyRepository } from '../../application/journeys';
 import type { JourneySummary } from '../../domain/journey';
-import type { JourneyDay } from '../../domain/itinerary';
+import { journeyDaysForDisplay, type JourneyDay } from '../../domain/itinerary';
 import { createLocalId } from '../../domain/ids';
 import { parseSharedPlace } from '../../domain/maps';
 import type { ItineraryRepository } from '../../infrastructure/sqlite/SQLiteItineraryRepository';
@@ -18,6 +18,11 @@ export function SharedPlaceScreen({ text, journeys, itinerary, onClose, onSaved 
   const [dayRetry, setDayRetry] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const selectedJourney = rows.find((journey) => journey.id === journeyId);
+  const displayedDays = journeyDaysForDisplay(
+    days,
+    selectedJourney?.plannedStartDate ?? selectedJourney?.journeyStartDate,
+  );
 
   useEffect(() => {
     let active = true;
@@ -56,7 +61,7 @@ export function SharedPlaceScreen({ text, journeys, itinerary, onClose, onSaved 
       <Text style={styles.body}>Coordinates: {place.latitude}, {place.longitude}</Text>
       <Text style={styles.label}>Choose a journey</Text>
       {rows.map((row) => <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: row.id === journeyId }} onPress={() => { setError(''); setJourneyId(row.id); }} style={[styles.choice, row.id === journeyId && styles.selected]}><Text>{row.title}</Text></Pressable>)}
-      {journeyId ? <><Text style={styles.label}>Choose a travel day</Text>{days.length ? days.map((day) => <Pressable key={day.id} accessibilityRole="button" accessibilityState={{ selected: day.id === dayId }} onPress={() => setDayId(day.id)} style={[styles.choice, day.id === dayId && styles.selected]}><Text>Day {day.dayNumber} · {day.travelDate}</Text></Pressable>) : <><Text style={styles.body}>No travel days available.</Text><Pressable accessibilityRole="button" onPress={() => { setError(''); setDayRetry((value) => value + 1); }}><Text style={styles.body}>Retry loading days</Text></Pressable></>}</> : null}
+      {journeyId ? <><Text style={styles.label}>Choose a travel day</Text>{displayedDays.length ? displayedDays.map((day) => <Pressable key={day.id} accessibilityRole="button" accessibilityState={{ selected: day.id === dayId }} onPress={() => setDayId(day.id)} style={[styles.choice, day.id === dayId && styles.selected]}><Text>Day {day.dayNumber} · {day.travelDate}</Text></Pressable>) : <><Text style={styles.body}>No travel days available.</Text><Pressable accessibilityRole="button" onPress={() => { setError(''); setDayRetry((value) => value + 1); }}><Text style={styles.body}>Retry loading days</Text></Pressable></>}</> : null}
       <Pressable disabled={busy} accessibilityRole="button" onPress={() => void save()} style={styles.button}>{busy ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.buttonText}>Add place</Text>}</Pressable>
     </> : null}
     <Pressable accessibilityRole="button" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Cancel</Text></Pressable>

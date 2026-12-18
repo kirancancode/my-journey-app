@@ -61,8 +61,23 @@ test('records Started and Reached events, journey odometers, and elapsed duratio
   await initializeJourneySchema(database);
   db.exec("INSERT INTO vehicles (id, name, mode, created_at, updated_at) VALUES ('v1', 'Car', 'car', 'now', 'now')");
   const repository = new SQLiteJourneyRepository(database);
+  const vehicles = new SQLiteVehicleRepository(database);
   await repository.create({ id: 'j1', title: 'Trip', mode: 'car', lifecycle: 'draft', createdAt: '2027-01-01', vehicleId: 'v1', startLocation: 'Home', endLocation: 'Beach' });
+  await vehicles.addOdometer({
+    id: 'odo_previous', vehicleId: 'v1', eventType: 'manual', recordedOn: '2026-12-31',
+    kilometers: 5000, createdAt: '2026-12-31T12:00:00.000Z',
+  });
+  assert.equal(await repository.recordEndpointEvent('j1', 'start', '2027-01-01T08:00:00.000Z', undefined, 100), 'invalid');
+  assert.equal((await repository.getById('j1')).startedAt, undefined);
+  db.prepare("DELETE FROM odometer_records WHERE id = 'odo_previous'").run();
+  await vehicles.addFuel({
+    id: 'fuel_future', vehicleId: 'v1', recordedOn: '2027-01-01', recordedTime: '18:00', odometerKm: 150,
+    liters: 10, amountMinor: 1000, currencyCode: 'INR', createdAt: '2027-01-02T12:00:00.000Z',
+  });
   assert.equal(await repository.recordEndpointEvent('j1', 'start', '2027-01-01T08:00:00.000Z', { latitude: 10, longitude: 20 }, 100, { date: '2027-01-01', time: '13:30' }), 'updated');
+  assert.equal(await repository.recordEndpointEvent('j1', 'end', '2027-01-01T11:00:00.000Z', { latitude: 11, longitude: 21 }, 200, { date: '2027-01-01', time: '16:30' }), 'invalid');
+  assert.equal((await repository.getById('j1')).reachedAt, undefined);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM odometer_records WHERE journey_id = 'j1' AND event_type = 'journey_end'").get()).count, 0);
   assert.equal(await repository.recordEndpointEvent('j1', 'end', '2027-01-01T11:00:00.000Z', { latitude: 11, longitude: 21 }, 130, { date: '2027-01-01', time: '16:30' }), 'updated');
   const journey = await repository.getById('j1');
   assert.equal(journey.lifecycle, 'completed');
@@ -70,11 +85,20 @@ test('records Started and Reached events, journey odometers, and elapsed duratio
   assert.equal(journey.openingOdometerKm, 100);
   assert.equal(journey.closingOdometerKm, 130);
   assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM odometer_records WHERE journey_id = 'j1' AND event_type IN ('journey_start', 'journey_end')").get()).count, 2);
-  assert.equal(await repository.recordEndpointEvent('j1', 'end', '2027-01-01T11:30:00.000Z', undefined, 132, { date: '2027-01-01', time: '17:00' }), 'updated');
+  assert.equal(await repository.recordEndpointEvent('j1', 'end', '2027-01-01T11:15:00.000Z', undefined, 125, { date: '2027-01-01', time: '16:45' }), 'updated');
+  assert.equal((await repository.getById('j1')).closingOdometerKm, 125);
+  assert.equal(await repository.recordEndpointEvent('j1', 'end', '2027-01-01T11:30:00.000Z', undefined, undefined, { date: '2027-01-01', time: '17:00' }), 'updated');
   const corrected = await repository.getById('j1');
   assert.equal(corrected.elapsedSeconds, 12600);
   assert.equal(corrected.reachedLatitude, 11);
-  assert.equal(corrected.closingOdometerKm, 132);
+  assert.equal(corrected.closingOdometerKm, 125);
+  const endOdometer = await db.prepare("SELECT recorded_time, kilometers FROM odometer_records WHERE journey_id = 'j1' AND event_type = 'journey_end'").get();
+  assert.deepEqual({ ...endOdometer }, { recorded_time: '17:00', kilometers: 125 });
+  db.prepare("UPDATE vehicles SET is_archived = 1 WHERE id = 'v1'").run();
+  assert.equal(await repository.recordEndpointEvent('j1', 'end', '2027-01-01T12:00:00.000Z', undefined, 160, { date: '2027-01-01', time: '18:00' }), 'invalid');
+  assert.equal((await repository.getById('j1')).closingOdometerKm, 125);
+  assert.equal((await db.prepare("SELECT kilometers FROM odometer_records WHERE journey_id = 'j1' AND event_type = 'journey_end'").get()).kilometers, 125);
+  db.prepare("UPDATE vehicles SET is_archived = 0 WHERE id = 'v1'").run();
   assert.equal(await repository.updateDetails('j1', 'completed', {
     title: 'Trip', mode: 'car', startLocation: 'Home', endLocation: 'New beach',
   }), true);

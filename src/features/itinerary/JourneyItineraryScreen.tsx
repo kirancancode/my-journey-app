@@ -19,7 +19,7 @@ import {
 import { isIsoCalendarDate, type JourneySummary } from '../../domain/journey';
 import { formatItineraryEventTime, localCalendarDate, localClockTime } from '../../domain/dates';
 import { ITINERARY_ITEM_KINDS, journeyDaysForDisplay, mergeTimelineEntries, nextJourneyDayDefaults, placeLegMetrics, stopNextActionAnchor, type ItineraryItem, type ItineraryItemKind, type JourneyDay, type JourneyDayStop } from '../../domain/itinerary';
-import { summarizeDayTransit } from '../../domain/itineraryMetrics';
+import { actualMetricStops, summarizeDayTransit } from '../../domain/itineraryMetrics';
 import { deleteItineraryItem, deleteJourneyDay, saveItineraryItem, saveJourneyDay } from '../../application/itinerary';
 import type { ItineraryRepository } from '../../infrastructure/sqlite/SQLiteItineraryRepository';
 import type { TrackingRepository } from '../../infrastructure/sqlite/SQLiteTrackingRepository';
@@ -279,6 +279,7 @@ export function JourneyItineraryScreen({ journey, journeyRepository, repository,
     ...allPlannedStops,
     ...(endEndpointStop ? [endEndpointStop] : []),
   ];
+  const actualStops = actualMetricStops(metricStops);
   const latestVisitedStop = allPlannedStops.findLast((stop) => stop.status !== 'pending');
   const plannedPoints = allPlannedStops.flatMap((stop) => stop.plannedLatitude !== undefined && stop.plannedLongitude !== undefined ? [{ latitude: stop.plannedLatitude, longitude: stop.plannedLongitude }] : []);
   const shareDirections = async () => {
@@ -321,15 +322,11 @@ export function JourneyItineraryScreen({ journey, journeyRepository, repository,
           const addStopAnchor = stopNextActionAnchor(dayStops);
           const timelineEntries = makeTimelineEntries(dayStops, dayItems.filter((item) => !item.journeyDayStopId));
           const detourCount = dayStops.filter((stop) => stop.isDetour).length;
-          const lastStopIndex = dayStops.length
-            ? metricStops.findIndex((stop) => stop.id === dayStops[dayStops.length - 1]?.id)
-            : isFirstDay(day.id) && startEndpointStop ? metricStops.findIndex((stop) => stop.id === startEndpointStop.id) : -1;
-          const nextDayStop = lastStopIndex < 0 ? undefined : metricStops[lastStopIndex + 1];
-          const firstStopIndex = dayStops.length ? metricStops.findIndex((stop) => stop.id === dayStops[0]?.id) : -1;
-          const previousDayStop = isFirstDay(day.id)
-            ? dayStops.length && firstStopIndex > 0 ? metricStops[firstStopIndex - 1] : startEndpointStop
-            : undefined;
-          const transit = summarizeDayTransit(dayStops, trackingSessions, day.id, nextDayStop, previousDayStop);
+          const actualDayStops = actualStops.filter((stop) => stop.journeyDayId === day.id);
+          const lastActualStop = actualDayStops.at(-1);
+          const lastActualIndex = lastActualStop ? actualStops.findIndex((stop) => stop.id === lastActualStop.id) : -1;
+          const nextActualStop = lastActualIndex < 0 ? undefined : actualStops[lastActualIndex + 1];
+          const transit = summarizeDayTransit(actualDayStops, trackingSessions, day.id, nextActualStop);
           const startedAt = journeyProgress.startedAt;
           const reachedAt = journeyProgress.reachedAt;
           return (
@@ -346,7 +343,8 @@ export function JourneyItineraryScreen({ journey, journeyRepository, repository,
               {!readOnly ? <Pressable accessibilityRole="button" onPress={() => openEndpointEvent('start')} style={styles.endpointAction}><Text style={styles.smallAction}>{startedAt ? 'Edit Started details' : '▶ Started'}</Text></Pressable> : null}
             </View> : null}
             {timelineEntries.map((entry, index) => {
-              const nextPlace = entry.type === 'place' ? metricStops[metricStops.findIndex((stop) => stop.id === entry.stop.id) + 1] : undefined;
+              const actualIndex = entry.type === 'place' ? actualStops.findIndex((stop) => stop.id === entry.stop.id) : -1;
+              const nextPlace = actualIndex >= 0 ? actualStops[actualIndex + 1] : undefined;
               const leg = nextPlace && entry.type === 'place'
                 ? placeLegMetrics(entry.stop, nextPlace, trackingSessions, nextPlace.journeyDayId === day.id ? day.id : undefined)
                 : undefined;
