@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeDayTransit, summarizeTrackDistance } from './itineraryMetrics.ts';
+import { actualMetricStops, summarizeDayTransit, summarizeTrackDistance } from './itineraryMetrics.ts';
 
 test('sums available transit legs without including time spent at places', () => {
   const stops = [
@@ -42,4 +42,16 @@ test('includes journey Started and Reached endpoints in actual day transit inter
   const end = { journeyDayId: 'day-1', arrivedAt: '2027-01-01T12:00:00Z' };
   assert.deepEqual(summarizeDayTransit([stop], [], 'day-1', end, start), { seconds: 10800 });
   assert.deepEqual(summarizeDayTransit([], [], 'day-1', stop, start), { seconds: 3600 });
+});
+
+test('excludes pending stops from the actual sequence leading to Reached', () => {
+  const start = { id: 'start', journeyDayId: 'day-1', departedAt: '2027-01-01T08:00:00Z' };
+  const visited = { id: 'visited', journeyDayId: 'day-1', status: 'completed', arrivedAt: '2027-01-01T09:00:00Z', departedAt: '2027-01-01T10:00:00Z' };
+  const pending = { id: 'pending', journeyDayId: 'day-2', status: 'pending' };
+  const end = { id: 'end', journeyDayId: 'day-2', arrivedAt: '2027-01-01T12:00:00Z' };
+  const stops = actualMetricStops([visited, pending], start, end);
+  assert.deepEqual(stops.map((stop) => stop.id), ['start', 'visited', 'end']);
+  assert.deepEqual(summarizeDayTransit([visited], [], 'day-1', end, start), { seconds: 10800 });
+  assert.deepEqual(actualMetricStops([pending], start, end).map((stop) => stop.id), ['start', 'end']);
+  assert.deepEqual(summarizeDayTransit([], [], 'day-1', end, start), { seconds: 14400 });
 });

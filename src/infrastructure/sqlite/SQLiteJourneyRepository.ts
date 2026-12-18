@@ -232,6 +232,29 @@ export class SQLiteJourneyRepository implements JourneyRepository {
       const eventType = isStart ? 'journey_start' : 'journey_end';
       const date = localDateTime?.date ?? timestamp.slice(0, 10);
       const time = localDateTime?.time ?? timestamp.slice(11, 16);
+      const effectiveOdometer = odometerKm ?? (isStart ? current.opening_odometer_km : current.closing_odometer_km);
+      if (effectiveOdometer != null) {
+        if (!current.vehicle_id) { outcome = 'invalid'; return; }
+        const vehicle = await this.database.getFirstAsync<{ is_archived: number }>(
+          'SELECT is_archived FROM vehicles WHERE id = ?;', current.vehicle_id,
+        );
+        if (!vehicle || vehicle.is_archived) { outcome = 'invalid'; return; }
+        const conflict = await this.database.getFirstAsync<{ conflict: number }>(
+          `SELECT 1 AS conflict FROM (
+             SELECT recorded_on AS date, recorded_time AS time, kilometers AS km FROM odometer_records
+             WHERE vehicle_id = ? AND NOT (COALESCE(journey_id, '') = ? AND COALESCE(event_type, '') = ?)
+             UNION ALL
+             SELECT recorded_on, recorded_time, odometer_km FROM fuel_records WHERE vehicle_id = ?
+             UNION ALL
+             SELECT serviced_on, serviced_time, odometer_km FROM maintenance_records WHERE vehicle_id = ? AND odometer_km IS NOT NULL
+           ) WHERE ((date < ? OR (date = ? AND COALESCE(time, '') <= ?)) AND km > ?)
+                OR ((date > ? OR (date = ? AND COALESCE(time, '') > ?)) AND km < ?)
+           LIMIT 1;`,
+          current.vehicle_id, id, eventType, current.vehicle_id, current.vehicle_id,
+          date, date, time, effectiveOdometer, date, date, time, effectiveOdometer,
+        );
+        if (conflict) { outcome = 'invalid'; return; }
+      }
       const lifecycle = isStart && !current.started_at && !current.reached_at && ['draft', 'planned', 'completed'].includes(current.lifecycle)
         ? 'ongoing'
         : !isStart && current.lifecycle === 'ongoing' ? 'completed' : current.lifecycle;
@@ -243,13 +266,13 @@ export class SQLiteJourneyRepository implements JourneyRepository {
          WHERE id = ?;`,
         lifecycle, timestamp, coordinates?.latitude ?? null, coordinates?.longitude ?? null, odometerKm ?? null, id,
       );
-      if (odometerKm !== undefined && current.vehicle_id) {
+      if (effectiveOdometer != null && current.vehicle_id) {
         await this.database.runAsync(
           `INSERT INTO odometer_records (id, vehicle_id, journey_id, recorded_on, recorded_time, kilometers, created_at, event_type)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(journey_id, event_type) WHERE journey_id IS NOT NULL AND event_type IN ('journey_start', 'journey_end')
            DO UPDATE SET recorded_on = excluded.recorded_on, recorded_time = excluded.recorded_time, kilometers = excluded.kilometers, created_at = excluded.created_at;`,
-          `odo_${id}_${eventType}`, current.vehicle_id, id, date, time, odometerKm, timestamp, eventType,
+          `odo_${id}_${eventType}`, current.vehicle_id, id, date, time, effectiveOdometer, timestamp, eventType,
         );
       }
       outcome = 'updated';

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { JourneyRepository } from '../../application/journeys';
 import type { JourneySummary } from '../../domain/journey';
-import type { JourneyDay } from '../../domain/itinerary';
+import { journeyDaysForDisplay, type JourneyDay } from '../../domain/itinerary';
 import { createLocalId } from '../../domain/ids';
 import { parseSharedPlace } from '../../domain/maps';
 import type { ItineraryRepository } from '../../infrastructure/sqlite/SQLiteItineraryRepository';
@@ -31,10 +31,11 @@ export function SharedPlaceScreen({ text, journeys, itinerary, onClose, onSaved 
   useEffect(() => {
     let active = true;
     setDays([]); setDayId('');
-    if (journeyId) itinerary.listDays(journeyId).then((items) => { if (active) setDays(items.sort((a, b) => a.dayNumber - b.dayNumber)); })
+    const journey = rows.find((row) => row.id === journeyId);
+    if (journey) itinerary.listDays(journeyId).then((items) => { if (active) setDays(journeyDaysForDisplay(items, journey.plannedStartDate ?? journey.journeyStartDate)); })
       .catch(() => { if (active) setError('Travel days could not be loaded. Select the journey again.'); });
     return () => { active = false; };
-  }, [itinerary, journeyId, dayRetry]);
+  }, [itinerary, journeyId, dayRetry, rows]);
 
   const save = async () => {
     const trimmed = name.trim();

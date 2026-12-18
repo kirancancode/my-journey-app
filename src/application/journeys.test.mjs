@@ -159,6 +159,9 @@ test('derives planned and incomplete sections from the journey start and active 
   assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed' }, false, '2028-05-10'), 'completed');
   assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed' }, true, '2028-05-10'), 'completed');
   assert.equal(journeySectionLifecycle({ lifecycle: 'ongoing', plannedStartDate: '2028-05-20' }, false, '2028-05-10'), 'planned');
+  assert.equal(journeySectionLifecycle({ ...journey, startedAt: '2028-05-09T10:00:00Z' }, false, '2028-05-09'), 'ongoing');
+  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'archived', startedAt: '2028-05-09T10:00:00Z' }, false, '2028-05-09'), 'archived');
+  assert.equal(journeySectionLifecycle({ ...journey, lifecycle: 'completed', startedAt: '2028-05-09T10:00:00Z' }, false, '2028-05-09'), 'completed');
 });
 
 test('duplicates only basic journey details into a new Draft within the title limit', async () => {

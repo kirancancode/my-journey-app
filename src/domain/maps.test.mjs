@@ -54,6 +54,7 @@ test('projects recorded journey endpoints as arrival markers', () => {
 
 test('parses supported shared place coordinates without opening untrusted links', () => {
   assert.deepEqual(parseSharedPlace('Park\nhttps://www.google.com/maps/place/Park/@12.5,77.5,15z'), { name: 'Park', latitude: 12.5, longitude: 77.5 });
+  assert.deepEqual(parseSharedPlace('https://www.google.com/maps/place/Park/@12.5,77.5,15z/data=!3d13!4d78'), { name: 'Park', latitude: 13, longitude: 78 });
   assert.deepEqual(parseSharedPlace('https://maps.google.com/?q=-12.25,0'), { name: 'Shared place', latitude: -12.25, longitude: 0 });
   assert.deepEqual(parseSharedPlace('geo:0,180'), { name: 'Shared place', latitude: 0, longitude: 180 });
   assert.throws(() => parseSharedPlace('https://example.com/@12,77'));

@@ -24,7 +24,8 @@ export function parseSharedPlace(text: string): { name: string; latitude: number
       if (placeName) name = decodeURIComponent(placeName.replaceAll('+', ' '));
     }
   }
-  const match = /(?:^|[^0-9.\-])(?:@|!3d)?(-?\d{1,2}(?:\.\d+)?)\s*(?:,|!4d)\s*(-?\d{1,3}(?:\.\d+)?)(?:$|[^0-9.])/.exec(coordinateText);
+  const match = /!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)(?:$|[^0-9.])/.exec(coordinateText)
+    ?? /(?:^|[^0-9.\-])@?(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)(?:$|[^0-9.])/.exec(coordinateText);
   if (!match) throw new Error('No coordinates found. Share a full Google Maps link or latitude, longitude text.');
   const latitude = Number(match[1]), longitude = Number(match[2]);
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) throw new Error('The shared coordinates are outside valid latitude or longitude ranges.');
