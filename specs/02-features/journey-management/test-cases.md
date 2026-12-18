@@ -1,6 +1,6 @@
 ﻿# Journey Management — test cases
 
-**Status:** Domain/use-case and bundle/type checks run 2026-12-10; device UI and SQLite persistence are NOT TESTED. User will validate manually on a mobile phone.
+**Status:** Automated suite, TypeScript, and Android JavaScript export pass; physical-device UI and SQLite persistence are NOT TESTED.
 
 | Case | Related criterion | Scenario and expected result |
 |---|---|---|
@@ -20,12 +20,10 @@
 
 ## Evidence
 
-- `npm test`: PASS, 11 tests covering domain validation, application create/failure behavior, and repository SQL contract via a mock SQLite adapter.
-- `tsc --noEmit`: PASS.
-- `expo export --platform all`: PASS; Metro bundled Android and iOS JavaScript bundles.
-- User reported `npm start` completed successfully.
-- Current dependency state: Expo SDK 58 with React Native 0.88.2, expo-location 58.0.24, expo-task-manager 58.0.15, and MapLibre 11.5.2; Expo prebuild config resolves. Registry version-check was not rerun.
-- SQLite/device UI behavior, offline operation on device, and force-close/relaunch persistence: NOT TESTED; user will perform manual phone validation.
+- `npm test`: PASS, 133 tests.
+- `npx tsc --noEmit`: PASS.
+- `npx expo export --platform android`: PASS.
+- Physical-device UI, SQLite persistence on device, and offline behavior: NOT TESTED because no Android device/ADB is available in this environment.
 
 ## Acceptance criterion status
 

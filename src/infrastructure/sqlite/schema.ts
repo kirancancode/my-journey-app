@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-export const CURRENT_DATABASE_VERSION = 18;
+export const CURRENT_DATABASE_VERSION = 21;
 
 export const VERSION_ONE_SCHEMA = `
   CREATE TABLE journeys (
@@ -426,6 +426,64 @@ const VERSION_EIGHTEEN_PLANNED_TIMES = `
   PRAGMA user_version = 18;
 `;
 
+const VERSION_NINETEEN_PLACE_PLANNING = `
+  ALTER TABLE journey_day_stops ADD COLUMN planned_latitude REAL CHECK(planned_latitude BETWEEN -90 AND 90);
+  ALTER TABLE journey_day_stops ADD COLUMN planned_longitude REAL CHECK(planned_longitude BETWEEN -180 AND 180);
+  ALTER TABLE journey_day_stops ADD COLUMN planned_leg_km REAL CHECK(planned_leg_km >= 0);
+  ALTER TABLE journey_day_stops ADD COLUMN planned_leg_minutes REAL CHECK(planned_leg_minutes >= 0);
+  ALTER TABLE itinerary_items ADD COLUMN journey_day_stop_id TEXT REFERENCES journey_day_stops(id) ON DELETE SET NULL;
+  CREATE INDEX itinerary_items_day_stop_idx ON itinerary_items(journey_day_stop_id);
+  CREATE TRIGGER itinerary_items_validate_stop_insert BEFORE INSERT ON itinerary_items WHEN NEW.journey_day_stop_id IS NOT NULL
+  BEGIN
+    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM journey_day_stops s WHERE s.id = NEW.journey_day_stop_id AND s.journey_day_id = NEW.journey_day_id)
+      THEN RAISE(ABORT, 'activity stop must belong to the selected day') END;
+  END;
+  CREATE TRIGGER itinerary_items_validate_stop_update BEFORE UPDATE OF journey_day_stop_id, journey_day_id ON itinerary_items WHEN NEW.journey_day_stop_id IS NOT NULL
+  BEGIN
+    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM journey_day_stops s WHERE s.id = NEW.journey_day_stop_id AND s.journey_day_id = NEW.journey_day_id)
+      THEN RAISE(ABORT, 'activity stop must belong to the selected day') END;
+  END;
+  CREATE TABLE vehicle_accessories (
+    id TEXT PRIMARY KEY NOT NULL,
+    vehicle_id TEXT NOT NULL REFERENCES vehicles(id) ON DELETE RESTRICT,
+    journey_id TEXT REFERENCES journeys(id) ON DELETE SET NULL,
+    purchased_on TEXT NOT NULL CHECK(purchased_on GLOB '????-??-??'),
+    purchased_time TEXT CHECK(purchased_time IS NULL OR purchased_time GLOB '[0-2][0-9]:[0-5][0-9]'),
+    description TEXT NOT NULL CHECK(length(trim(description)) BETWEEN 1 AND 240),
+    odometer_km REAL CHECK(odometer_km IS NULL OR odometer_km >= 0),
+    amount_minor INTEGER CHECK(amount_minor IS NULL OR amount_minor >= 0),
+    currency_code TEXT CHECK(currency_code IS NULL OR currency_code GLOB '[A-Z][A-Z][A-Z]'),
+    created_at TEXT NOT NULL,
+    CHECK((amount_minor IS NULL AND currency_code IS NULL) OR (amount_minor IS NOT NULL AND currency_code IS NOT NULL))
+  );
+  CREATE INDEX vehicle_accessories_vehicle_date_idx ON vehicle_accessories(vehicle_id, purchased_on, created_at);
+  PRAGMA user_version = 19;
+`;
+
+const VERSION_TWENTY_PLACE_VISITS = `
+  ALTER TABLE journey_day_stops ADD COLUMN visit_status TEXT NOT NULL DEFAULT 'pending' CHECK(visit_status IN ('pending', 'arrived', 'completed'));
+  ALTER TABLE journey_day_stops ADD COLUMN physical_departure_at TEXT;
+  UPDATE journey_day_stops SET visit_status = CASE status WHEN 'ongoing' THEN 'arrived' WHEN 'completed' THEN 'completed' ELSE 'pending' END;
+  PRAGMA user_version = 20;
+`;
+
+const VERSION_TWENTY_ONE_JOURNEY_ENDPOINTS = `
+  ALTER TABLE journeys ADD COLUMN start_location TEXT CHECK(start_location IS NULL OR length(trim(start_location)) BETWEEN 1 AND 160);
+  ALTER TABLE journeys ADD COLUMN end_location TEXT CHECK(end_location IS NULL OR length(trim(end_location)) BETWEEN 1 AND 160);
+  ALTER TABLE journeys ADD COLUMN started_at TEXT;
+  ALTER TABLE journeys ADD COLUMN started_latitude REAL CHECK(started_latitude IS NULL OR started_latitude BETWEEN -90 AND 90);
+  ALTER TABLE journeys ADD COLUMN started_longitude REAL CHECK(started_longitude IS NULL OR started_longitude BETWEEN -180 AND 180);
+  ALTER TABLE journeys ADD COLUMN reached_at TEXT;
+  ALTER TABLE journeys ADD COLUMN reached_latitude REAL CHECK(reached_latitude IS NULL OR reached_latitude BETWEEN -90 AND 90);
+  ALTER TABLE journeys ADD COLUMN reached_longitude REAL CHECK(reached_longitude IS NULL OR reached_longitude BETWEEN -180 AND 180);
+  ALTER TABLE journeys ADD COLUMN opening_odometer_km REAL CHECK(opening_odometer_km IS NULL OR opening_odometer_km >= 0);
+  ALTER TABLE journeys ADD COLUMN closing_odometer_km REAL CHECK(closing_odometer_km IS NULL OR closing_odometer_km >= 0);
+  ALTER TABLE odometer_records ADD COLUMN event_type TEXT NOT NULL DEFAULT 'manual' CHECK(event_type IN ('manual', 'journey_start', 'journey_end'));
+  CREATE UNIQUE INDEX odometer_journey_endpoint_idx ON odometer_records(journey_id, event_type)
+    WHERE journey_id IS NOT NULL AND event_type IN ('journey_start', 'journey_end');
+  PRAGMA user_version = 21;
+`;
+
 export async function initializeJourneySchema(database: SQLiteDatabase): Promise<void> {
   const versionResult = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
   let version = versionResult?.user_version ?? 0;
@@ -515,7 +573,25 @@ export async function initializeJourneySchema(database: SQLiteDatabase): Promise
   }
   if (version === 17) {
     await migrateJourneyVersionSeventeenToEighteen(database);
+    version = 18;
   }
+  if (version === 18) {
+    await migrateJourneyVersionEighteenToNineteen(database);
+    version = 19;
+  }
+  if (version === 19) {
+    await database.withTransactionAsync(async () => { await database.execAsync(VERSION_TWENTY_PLACE_VISITS); });
+    version = 20;
+  }
+  if (version === 20) {
+    await migrateJourneyVersionTwentyToTwentyOne(database);
+  }
+}
+
+export async function migrateJourneyVersionTwentyToTwentyOne(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => {
+    await database.execAsync(VERSION_TWENTY_ONE_JOURNEY_ENDPOINTS);
+  });
 }
 
 export async function migrateJourneyVersionSixToSeven(database: SQLiteDatabase): Promise<void> {
@@ -576,6 +652,10 @@ export async function migrateJourneyVersionSixteenToSeventeen(database: SQLiteDa
 
 export async function migrateJourneyVersionSeventeenToEighteen(database: SQLiteDatabase): Promise<void> {
   await database.withTransactionAsync(async () => { await database.execAsync(VERSION_EIGHTEEN_PLANNED_TIMES); });
+}
+
+export async function migrateJourneyVersionEighteenToNineteen(database: SQLiteDatabase): Promise<void> {
+  await database.withTransactionAsync(async () => { await database.execAsync(VERSION_NINETEEN_PLACE_PLANNING); });
 }
 
 export async function migrateJourneyVersionOneToTwo(database: SQLiteDatabase): Promise<void> {

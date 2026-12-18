@@ -12,16 +12,16 @@ Travelers need a day-by-day plan attached to a journey, with daily endpoints and
 ## Scope
 
 - Open an itinerary from a journey.
-- Create, edit, and explicitly delete journey days with day number, date, starting/ending destinations, and planned/actual kilometers.
+- Create, edit, and explicitly delete journey days with day number, date, starting/ending destinations, and planned kilometers. Existing manually entered actual kilometers remain stored but are no longer editable.
 - Auto-number new days and derive their dates from the journey start; display saved day dates rebased to a changed journey start without rewriting saved dates.
 - Show the total number of itinerary days.
-- Create, edit, and explicitly delete ordered itinerary items of type Stop, Activity, Accommodation, or Sightseeing.
+- Create, edit, and explicitly delete activities in place details. Existing day-level items remain visible.
 - Each item may have title, details, place, planned start time, and planned end time.
 - Show places, detours, and itinerary items in one day timeline, interleaving by available planned/recorded time while preserving each list's order when time is unavailable.
-- Show GPS-recorded distance and departure-to-arrival elapsed time between consecutive places only when the source data is available.
-- Allow adding a next stop only from an ongoing place, after any queued detours. A detour uses the same detail view and operations as a planned place and is labeled only in the timeline.
-- Allow at most one place to be ongoing across journeys.
-- Derive Planned/Ongoing display from the journey start date and ongoing place status. A past, uncompleted journey remains incomplete until the user explicitly marks it Completed; elapsed dates do not auto-complete a journey.
+- Show available GPS-recorded distance and departure-to-arrival elapsed time between consecutive places.
+- Allow adding a next stop after departure from the most recently visited place and after any queued detours. A detour uses the same detail view and operations as a planned place and is labeled only in the timeline.
+- Place follow-up status is pending, arrived, or completed; more than one place may remain arrived. Departure is a separate timed event and completion is untimed.
+- Derive Planned/Ongoing display from the journey start date and arrived place status, while an explicitly completed journey remains completed.
 - Allow planning for Draft/Planned/Ongoing/Completed journeys. Archived itineraries remain viewable but read-only.
 - Work offline and use stable IDs so later expenses and journal entries can associate with a day.
 
@@ -39,9 +39,9 @@ Automatic planned/overall route calculations; route-map editing; overnight time 
 ## Functional requirements
 
 - FR-ITI-001: A user shall be able to add a day with a positive unique day number and valid `YYYY-MM-DD` date within the journey.
-- FR-ITI-002: A day may include starting/ending destinations and non-negative planned/actual kilometers.
+- FR-ITI-002: A day may include starting/ending destinations and non-negative planned kilometers.
 - FR-ITI-003: The user shall be able to edit and explicitly delete a day; deleting a day shall warn that its itinerary items are also removed.
-- FR-ITI-004: The user shall be able to add a Stop, Activity, Accommodation, or Sightseeing item to a day.
+- FR-ITI-004: The user shall be able to add activities within a place; existing day-level items remain visible and editable.
 - FR-ITI-005: Places and itinerary items shall share one timeline. Available planned/recorded times shall interleave entries; missing times shall preserve each entry type's existing order.
 - FR-ITI-006: The user shall be able to edit and explicitly delete an itinerary item.
 - FR-ITI-007: Invalid day/item data shall be explained and shall not be written.
@@ -50,11 +50,15 @@ Automatic planned/overall route calculations; route-map editing; overnight time 
 - FR-ITI-010: Expense and journal modules shall be able to associate records through the stable journey-day ID.
 - FR-ITI-011: A new day shall default to the next day number and its corresponding date; the itinerary shall show the total day count.
 - FR-ITI-012: Changing a journey's planned start date shall rebase displayed itinerary day dates by day-number offset without rewriting saved day dates.
-- FR-ITI-013: Add stop next shall appear only for an ongoing place and after its queued detours; no ongoing place means no add-stop action.
+- FR-ITI-013: Add stop next shall appear after departure from the latest visited place and after its queued detours.
 - FR-ITI-014: A detour shall use the same detail and progress behavior as any place and display its detour label only in the timeline.
-- FR-ITI-015: Only one place may be ongoing across journeys. A second attempt shall be rejected with a clear message.
-- FR-ITI-016: Consecutive places shall show GPS route distance and elapsed time from previous departure to next arrival when available; unavailable values shall be omitted.
+- FR-ITI-015: Arrival records a visit without forcing other places to be completed. Up next identifies the first pending place across the itinerary; completing follow-up does not record a completion time.
+- FR-ITI-016: Consecutive places show available GPS route distance and elapsed time from physical departure to the next arrival; unavailable values are omitted.
 - FR-ITI-017: Date-based classification shall not auto-complete a journey after its itinerary dates pass; explicit completion remains user-controlled.
+- FR-ITI-018: A place may have planned latitude/longitude and outgoing-leg distance/duration. Coordinates must be paired and in range; leg values must be non-negative.
+- FR-ITI-019: Place activities are managed in place details and shown in that place's timeline group. Deleting a place preserves its activities as day-level items.
+- FR-ITI-020: Timeline place edit, delete, and directions controls have accessible labels; deletion requires confirmation.
+- FR-ITI-021: Arrival and departure timestamps may be corrected without changing captured GPS coordinates. Departure cannot precede arrival.
 
 ## Non-functional requirements
 

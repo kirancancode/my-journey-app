@@ -4,7 +4,22 @@ All notable project changes are recorded here. The first entry records the SDD f
 
 ## Unreleased
 
-- Added counted Ongoing, Planned, and Completed sections with date/place-derived status, reversible completion, single-active-place enforcement, and incomplete journeys that never auto-complete from elapsed dates.
+- Replaced the single ongoing-place restriction with independent arrival, departure, and untimed follow-up completion; added visit-time correction and day transit summaries.
+- Added journey-owned From/To endpoints with Started/Reached time and GPS events, optional opening/closing odometer readings, and journey elapsed-time summaries.
+- Added journey-specific fuel, service, and accessory entry directly from Journey Details.
+- Added place-owned activities, planned coordinates and outgoing-leg estimates, preserving existing activity and place associations.
+- Replaced the route editor with an automatic planned/arrived/GPS map, retaining saved routes and offline map downloads.
+- Added Google Maps directions links and Android place sharing with explicit review; short links without coordinates are not supported.
+- Added journey-linked accessory purchase history and accessible place edit/delete timeline controls.
+- Captured receipts are copied into durable app-managed storage and can be attached from editable journey expense summaries.
+- Added optional journey links to fuel purchases and maintenance records, with journey-level fuel totals and service history.
+- Made status notices dismissible and applied dynamic safe-area insets to the main app and form sheets.
+- Added separate place and detour counts beneath itinerary day headings.
+- Opened newly added detours in their own place details and kept them ahead of the next planned place.
+- Added an optional vehicle selector to journey creation and editing; vehicle changes are blocked when journey-linked vehicle history exists.
+- Removed repeated place names from itinerary leg metric lines.
+- Omitted the repeated itinerary day date from same-day arrival times while retaining the date for arrivals on a different day.
+- Added counted Ongoing, Planned, and Completed sections with date/place-derived status, reversible completion, multiple arrived places, and incomplete journeys that never auto-complete from elapsed dates.
 - Auto-filled itinerary day numbers/dates, rebased displayed day dates after journey-start edits, showed total itinerary days, merged activities and places into one timeline, and added available GPS leg distance/time.
 - Unified detour behavior with planned places, restricted Add stop next to ongoing-place groups after queued detours, and limited detour labeling to timeline entries.
 - Enabled editing for all non-Archived journeys and updated the journey-list caption to use “Travel” rather than “Ride”.

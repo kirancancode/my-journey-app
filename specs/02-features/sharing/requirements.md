@@ -9,6 +9,8 @@
 - FR-SHR-004: Export a readable PDF travel summary with journey, itinerary, expenses, and journal text.
 - FR-SHR-005: Save exports through a user-selected local/document-provider destination without a hosted sharing service.
 - FR-SHR-006: Preserve the original structured data and file bytes; disclose any PDF font glyph substitutions.
+- FR-SHR-007: Open or share Google Maps directions for planned place coordinates using public URLs without a paid directions API. Reject routes with missing coordinates or more than 11 points rather than silently dropping places.
+- FR-SHR-008: On Android, accept shared text containing coordinates or a supported full Google Maps link, preview the place and coordinates, and require an explicit journey/day selection and confirmation before saving. Google Maps short links without embedded coordinates are not resolved.
 
 ## Non-functional requirements
 - NFR-SHR-001: Export works offline and is initiated by the user.

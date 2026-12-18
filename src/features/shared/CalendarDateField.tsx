@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../journeys/journeyStyles';
 import { localClockTime } from '../../domain/dates';
 
@@ -45,13 +46,13 @@ export function CalendarDateField({ label, value, onChange, timeValue, onTimeCha
       <Text style={styles.value}>{value || 'Choose date'}{timeValue ? ` · ${timeValue}` : ''}</Text><Text style={styles.icon}>▦</Text>
     </Pressable>
     <Modal visible={visible} transparent animationType="fade" onRequestClose={() => setVisible(false)}>
-      <View style={styles.overlay}><Pressable style={StyleSheet.absoluteFill} onPress={() => setVisible(false)} /><View style={styles.card}>
+      <SafeAreaView style={styles.overlay}><Pressable style={StyleSheet.absoluteFill} onPress={() => setVisible(false)} /><View style={styles.card}>
         <View style={styles.header}><Pressable onPress={() => setMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}><Text style={styles.arrow}>‹</Text></Pressable><Text style={styles.month}>{month.toLocaleDateString([], { month: 'long', year: 'numeric' })}</Text><Pressable onPress={() => setMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}><Text style={styles.arrow}>›</Text></Pressable></View>
         <View style={styles.grid}>{['S','M','T','W','T','F','S'].map((d, i) => <Text key={`${d}${i}`} style={styles.cellLabel}>{d}</Text>)}</View>
         <View style={styles.grid}>{cells.map((day, i) => day ? <Pressable key={i} onPress={() => onChange(`${month.getFullYear()}-${String(month.getMonth()+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`)} style={styles.day}><Text style={styles.dayText}>{day}</Text></Pressable> : <View key={i} style={styles.day} />)}</View>
         {onTimeChange ? <View style={styles.time}><Text style={styles.timeTitle}>Time</Text><TimeWheel label="Hour" value={(timeValue ?? currentTime()).split(':')[0] ?? '00'} onStep={(delta) => onTimeChange(shiftTime(timeValue ?? currentTime(), delta * 60))} /><Text style={styles.timeColon}>:</Text><TimeWheel label="Minute" value={(timeValue ?? currentTime()).split(':')[1] ?? '00'} onStep={(delta) => onTimeChange(shiftTime(timeValue ?? currentTime(), delta))} /></View> : null}
         <Pressable onPress={() => setVisible(false)} style={styles.close}><Text style={styles.closeText}>Done</Text></Pressable>
-      </View></View>
+      </View></SafeAreaView>
     </Modal>
   </>;
 }

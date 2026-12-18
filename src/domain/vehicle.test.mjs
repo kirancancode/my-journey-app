@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateFuelEfficiency, validateFuelRecord, validateMaintenance, validateOdometer, validateVehicleDraft } from './vehicle.ts';
+import { calculateFuelEfficiency, summarizeJourneyFuel, validateFuelRecord, validateMaintenance, validateOdometer, validateVehicleDraft } from './vehicle.ts';
 
 test('validates and normalizes vehicle details', () => {
   assert.deepEqual(validateVehicleDraft({ name: ' Touring bike ', mode: 'motorcycle', make: 'Honda' }).value, {
@@ -29,4 +29,13 @@ test('derives km per liter over valid increasing fuel intervals only', () => {
     { ...base, id: '3', recordedOn: '2027-01-03', odometerKm: 250, liters: 10, amountMinor: 10000 },
   ]), 10);
   assert.equal(calculateFuelEfficiency([]), undefined);
+});
+
+test('summarizes only the selected journey fuel and separates currencies', () => {
+  const base = { vehicleId: 'v', recordedOn: '2027-01-01', odometerKm: 100, createdAt: 'now' };
+  assert.deepEqual(summarizeJourneyFuel([
+    { ...base, id: '1', journeyId: 'a', liters: 5, amountMinor: 1200, currencyCode: 'INR' },
+    { ...base, id: '2', journeyId: 'a', liters: 3, amountMinor: 200, currencyCode: 'USD' },
+    { ...base, id: '3', journeyId: 'b', liters: 9, amountMinor: 999, currencyCode: 'INR' },
+  ], 'a'), { liters: 8, spend: { INR: 1200, USD: 200 } });
 });

@@ -1,4 +1,4 @@
-# Itinerary — tasks
+# Itinerary tasks
 
 **Status:** Implemented; phone testing remains manual and pending
 
@@ -12,6 +12,7 @@
 - [x] ITI-T08 Update traceability, database docs, and change logs; phone UI acceptance remains NOT TESTED.
 - [x] ITI-T09 Add automatic day number/date defaults, journey-relative displayed dates, and itinerary day count.
 - [x] ITI-T10 Derive counted journey sections from lifecycle, dates, and active place status; support reversible completion and prevent date-only auto-completion.
-- [x] ITI-T11 Unify place/activity timeline, standardize detour operations, and constrain Add stop next to ongoing place groups.
+- [x] ITI-T11 Unify place/activity timeline, standardize detour operations, and position Add stop next after the latest departed place.
 - [x] ITI-T12 Show available GPS distance and elapsed time between consecutive places.
+- [x] ITI-T13 Add journey-owned From/To endpoints, Started/Reached events, endpoint odometer history, endpoint map markers, and cross-day transit summaries.
 

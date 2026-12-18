@@ -2,19 +2,20 @@
 import {
   ActivityIndicator,
   BackHandler,
-  Platform,
-  SafeAreaView,
+  Linking,
   StatusBar,
   StyleSheet,
   Text,
   Pressable,
   View,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { JourneyRepository } from './src/application/journeys';
 import { createJourney, deleteJourney, duplicateJourney, transitionJourney, updateJourney } from './src/application/journeys';
 import { journeySectionLifecycle } from './src/application/journeySections';
 import type { JourneyDraftInput, JourneyLifecycle, JourneySummary } from './src/domain/journey';
 import { localCalendarDate } from './src/domain/dates';
+import { createLocalId } from './src/domain/ids';
 import { JourneyFormScreen } from './src/features/journeys/JourneyFormScreen';
 import { JourneyListScreen } from './src/features/journeys/JourneyListScreen';
 import { JourneyDetailsScreen } from './src/features/journeys/JourneyDetailsScreen';
@@ -45,6 +46,7 @@ import { JourneyMediaScreen } from './src/features/media/JourneyMediaScreen';
 import type { MediaRepository } from './src/infrastructure/sqlite/SQLiteMediaRepository';
 import { SQLiteMediaRepository } from './src/infrastructure/sqlite/SQLiteMediaRepository';
 import { JourneyShareScreen } from './src/features/sharing/JourneyShareScreen';
+import { SharedPlaceScreen } from './src/features/sharing/SharedPlaceScreen';
 import type { TrackingRepository } from './src/infrastructure/sqlite/SQLiteTrackingRepository';
 import { SQLiteTrackingRepository } from './src/infrastructure/sqlite/SQLiteTrackingRepository';
 import { appManagedFile } from './src/infrastructure/files/ExpoDocumentProvider';
@@ -55,6 +57,10 @@ type Screen = 'list' | 'details' | 'create' | 'edit' | 'itinerary' | 'vehicles' 
 type MainDestination = Extract<Screen, 'list' | 'dashboard' | 'vehicles' | 'backup'>;
 
 export default function App() {
+  return <SafeAreaProvider><JourneyApp /></SafeAreaProvider>;
+}
+
+function JourneyApp() {
   const [repository, setRepository] = useState<JourneyRepository | null>(null);
   const [itineraryRepository, setItineraryRepository] = useState<ItineraryRepository | null>(null);
   const [vehicleRepository, setVehicleRepository] = useState<VehicleRepository | null>(null);
@@ -72,6 +78,22 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedJourney, setSelectedJourney] = useState<JourneySummary | null>(null);
   const [listNotice, setListNotice] = useState('');
+  const [sharedPlaces, setSharedPlaces] = useState<Array<{ id: string; text: string }>>([]);
+  const sharedPlace = sharedPlaces[0];
+  const dismissSharedPlace = () => setSharedPlaces((items) => items.slice(1));
+
+  useEffect(() => {
+    let active = true;
+    const receive = (url: string) => {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol === 'myjourney:' && parsed.hostname === 'shared-place') setSharedPlaces((items) => [...items, { id: createLocalId('shared'), text: parsed.searchParams.get('text') ?? '' }]);
+      } catch { if (active) setListNotice('The shared place link could not be read.'); }
+    };
+    const subscription = Linking.addEventListener('url', ({ url }) => receive(url));
+    Linking.getInitialURL().then((url) => { if (active && url) receive(url); }).catch(() => { if (active) setListNotice('The shared place link could not be read.'); });
+    return () => { active = false; subscription.remove(); };
+  }, []);
 
   const navigateToMain = (destination: MainDestination) => {
     setSelectedJourney(null);
@@ -90,7 +112,7 @@ export default function App() {
     if (!itineraryRepository) return journey;
     const days = await itineraryRepository.listDays(journey.id);
     const stops = await Promise.all(days.map((day) => itineraryRepository.listStops(day.id)));
-    const hasOngoingPlace = stops.some((dayStops) => dayStops.some((stop) => stop.status === 'ongoing'));
+    const hasOngoingPlace = stops.some((dayStops) => dayStops.some((stop) => stop.status === 'arrived'));
     return { ...journey, displayLifecycle: journeySectionLifecycle(journey, hasOngoingPlace, localCalendarDate()) };
   };
 
@@ -109,6 +131,10 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (sharedPlace && screen === 'list') {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => { dismissSharedPlace(); return true; });
+      return () => subscription.remove();
+    }
     if (screen === 'list' || screen === 'create' || screen === 'edit') return;
     if (screen === 'itinerary') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -117,7 +143,7 @@ export default function App() {
       return true;
     });
     return () => subscription.remove();
-  }, [screen, selectedJourney, repository]);
+  }, [screen, selectedJourney, repository, sharedPlace]);
 
   useEffect(() => {
     let active = true;
@@ -261,6 +287,7 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" />
+      {sharedPlace && screen !== 'list' ? <Text style={styles.stateText}>A shared place is waiting. Return to Journeys to review it.</Text> : null}
       {initializing ? (
         <View style={styles.centerState}>
           <ActivityIndicator color={COLORS.terracotta} size="large" />
@@ -274,13 +301,18 @@ export default function App() {
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
         </View>
+      ) : sharedPlace && screen === 'list' && itineraryRepository ? (
+        <SharedPlaceScreen key={sharedPlace.id} text={sharedPlace.text} journeys={repository} itinerary={itineraryRepository} onClose={dismissSharedPlace} onSaved={() => { dismissSharedPlace(); setRefreshKey((value) => value + 1); setListNotice('Shared place added to the selected day.'); }} />
       ) : screen === 'dashboard' && dashboardRepository ? (
         <DashboardScreen repository={dashboardRepository} onBack={() => { setScreen('list'); setRefreshKey((value) => value + 1); }} onOpenJourney={(journey) => void openItinerary(journey)} />
       ) : screen === 'vehicles' && vehicleRepository && repository ? (
         <VehicleManagementScreen journeys={repository} onBack={() => { setScreen('list'); setRefreshKey((value) => value + 1); }} repository={vehicleRepository} />
-      ) : screen === 'details' && selectedJourney ? (
+      ) : screen === 'details' && selectedJourney && vehicleRepository && itineraryRepository && trackingRepository ? (
         <JourneyDetailsScreen
           journey={selectedJourney}
+          vehicles={vehicleRepository}
+          itinerary={itineraryRepository}
+          tracking={trackingRepository}
           onEdit={() => void openJourneyForEditing(selectedJourney)}
           onItinerary={() => void openJourneySection(selectedJourney, 'itinerary')}
           onExpenses={() => void openJourneySection(selectedJourney, 'expenses')}
@@ -301,8 +333,8 @@ export default function App() {
           onBack={() => setScreen('details')}
           repository={journalRepository}
         />
-      ) : screen === 'routes' && selectedJourney && routeRepository ? (
-        <JourneyRoutesScreen journey={selectedJourney} repository={routeRepository} onBack={() => setScreen('details')} />
+      ) : screen === 'routes' && selectedJourney && routeRepository && itineraryRepository && trackingRepository ? (
+        <JourneyRoutesScreen journey={selectedJourney} repository={routeRepository} itinerary={itineraryRepository} tracking={trackingRepository} onBack={() => setScreen('details')} />
       ) : screen === 'backup' && database ? (
         <BackupRestoreScreen database={database} onBack={() => { setScreen('list'); setRefreshKey((value) => value + 1); }} />
       ) : screen === 'media' && selectedJourney && mediaRepository && itineraryRepository ? (
@@ -322,14 +354,17 @@ export default function App() {
       ) : screen === 'itinerary' && selectedJourney && itineraryRepository && trackingRepository && expenseRepository && mediaRepository ? (
         <JourneyItineraryScreen
           journey={selectedJourney}
+          journeyRepository={repository}
           trackingRepository={trackingRepository}
           expenseRepository={expenseRepository}
           mediaRepository={mediaRepository}
           onBack={() => setScreen('details')}
+          onChanged={() => void refreshJourneyDetails()}
           repository={itineraryRepository}
         />
-      ) : screen === 'create' || screen === 'edit' ? (
+      ) : (screen === 'create' || screen === 'edit') && vehicleRepository ? (
         <JourneyFormScreen
+          vehicleRepository={vehicleRepository}
           initialJourney={screen === 'edit' ? selectedJourney ?? undefined : undefined}
           onBack={() => {
             if (selectedJourney) setScreen('details'); else { setSelectedJourney(null); setScreen('list'); }
@@ -341,12 +376,13 @@ export default function App() {
         <JourneyListScreen
           itineraryRepository={itineraryRepository!}
           listNotice={listNotice}
+          onDismissNotice={() => setListNotice('')}
           onOpenDetails={(journey) => void openJourneySection(journey, 'details')}
           refreshKey={refreshKey}
           repository={repository}
         />
       )}
-      {!initializing && !databaseError && repository ? (
+      {!initializing && !databaseError && repository && !(sharedPlace && screen === 'list') ? (
         <AppNavigationBar screen={screen} hasSelectedJourney={Boolean(selectedJourney)} onNavigate={navigateToMain} onCreate={openNewJourney} onBack={() => void returnFromJourneyTool()} />
       ) : null}
     </SafeAreaView>
@@ -375,7 +411,7 @@ function AppNavigationBar({ screen, hasSelectedJourney, onNavigate, onCreate, on
   );
 
   return (
-    <View style={[styles.navigationBar, Platform.OS === 'android' && styles.androidNavigationBar]}>
+    <View style={styles.navigationBar}>
       {isMainScreen ? (
         <>
           {mainDestinations.slice(0, 2).map(renderDestination)}
@@ -400,7 +436,6 @@ function AppNavigationBar({ screen, hasSelectedJourney, onNavigate, onCreate, on
 const styles = StyleSheet.create({
   safeArea: { backgroundColor: COLORS.canvas, flex: 1 },
   navigationBar: { alignItems: 'center', backgroundColor: COLORS.white, borderTopColor: COLORS.line, borderTopWidth: 1, flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 8, paddingTop: 8, paddingBottom: 8 },
-  androidNavigationBar: { paddingBottom: 48 },
   navigationTab: { alignItems: 'center', borderRadius: 12, flex: 1, justifyContent: 'center', marginHorizontal: 3, minHeight: 52, paddingHorizontal: 2 },
   navigationTabSelected: { backgroundColor: COLORS.softTerracotta },
   navigationLabel: { color: COLORS.secondary, fontSize: 11, fontWeight: '700', textAlign: 'center' },

@@ -19,6 +19,14 @@ export interface JourneyRepository {
     expected: JourneyLifecycle,
     next: JourneyLifecycle,
   ): Promise<boolean>;
+  recordEndpointEvent(
+    id: string,
+    endpoint: 'start' | 'end',
+    timestamp: string,
+    coordinates?: { latitude: number; longitude: number },
+    odometerKm?: number,
+    localDateTime?: { date: string; time: string },
+  ): Promise<'updated' | 'not-found' | 'invalid'>;
 }
 
 export type CreateJourneyResult =
@@ -58,9 +66,11 @@ export async function createJourney(
     return { ok: false, kind: 'validation', errors: validation.errors };
   }
 
+  const { vehicleId, ...details } = validation.value;
   const journey: JourneySummary = {
     id: createLocalId('jrn'),
-    ...validation.value,
+    ...details,
+    ...(vehicleId ? { vehicleId } : {}),
     lifecycle: 'draft',
     createdAt: new Date().toISOString(),
   };
@@ -79,9 +89,10 @@ export async function duplicateJourney(repository: JourneyRepository, id: string
     if (!source) return { ok: false, kind: 'not-found' };
     const suffix = ' (copy)';
     const title = `${Array.from(source.title).slice(0, 120 - Array.from(suffix).length).join('')}${suffix}`;
-    const validation = validateJourneyDraft({ title, mode: source.mode, description: source.description, plannedStartDate: source.plannedStartDate, plannedStartTime: source.plannedStartTime });
+    const validation = validateJourneyDraft({ title, mode: source.mode, startLocation: source.startLocation, endLocation: source.endLocation, description: source.description, plannedStartDate: source.plannedStartDate, plannedStartTime: source.plannedStartTime });
     if (!validation.value) return { ok: false, kind: 'persistence' };
-    const journey: JourneySummary = { id: createLocalId('jrn'), ...validation.value, lifecycle: 'draft', createdAt: now };
+    const { vehicleId: _vehicleId, ...details } = validation.value;
+    const journey: JourneySummary = { id: createLocalId('jrn'), ...details, lifecycle: 'draft', createdAt: now };
     await repository.create(journey);
     return { ok: true, journey };
   } catch {
@@ -140,5 +151,25 @@ export async function transitionJourney(
     return changed ? { ok: true } : { ok: false, kind: 'not-found-or-stale' };
   } catch {
     return { ok: false, kind: 'persistence' };
+  }
+}
+
+export async function recordJourneyEndpoint(
+  repository: JourneyRepository,
+  id: string,
+  endpoint: 'start' | 'end',
+  timestamp: string,
+  coordinates?: { latitude: number; longitude: number },
+  odometerKm?: number,
+  localDateTime?: { date: string; time: string },
+): Promise<'updated' | 'not-found' | 'invalid' | 'persistence'> {
+  if (!Number.isFinite(Date.parse(timestamp))
+    || (coordinates && (!Number.isFinite(coordinates.latitude) || coordinates.latitude < -90 || coordinates.latitude > 90
+      || !Number.isFinite(coordinates.longitude) || coordinates.longitude < -180 || coordinates.longitude > 180))
+    || (odometerKm !== undefined && (!Number.isFinite(odometerKm) || odometerKm < 0))) return 'invalid';
+  try {
+    return await repository.recordEndpointEvent(id, endpoint, timestamp, coordinates, odometerKm, localDateTime);
+  } catch {
+    return 'persistence';
   }
 }

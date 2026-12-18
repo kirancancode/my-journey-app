@@ -72,6 +72,7 @@ export async function saveItineraryItem(
   journeyDayId: string,
   input: ItineraryItemDraftInput,
   existing?: ItineraryItem,
+  journeyDayStopId?: string,
 ): Promise<ItineraryMutationResult> {
   if (lifecycle === 'archived') return { ok: false, kind: 'read-only' };
   const validation = validateItineraryItem(input);
@@ -81,6 +82,7 @@ export async function saveItineraryItem(
     const item: ItineraryItem = {
       id: existing?.id ?? createLocalId('itm'),
       journeyDayId,
+      ...((journeyDayStopId ?? existing?.journeyDayStopId) ? { journeyDayStopId: journeyDayStopId ?? existing?.journeyDayStopId } : {}),
       position: existing?.position ?? await repository.nextItemPosition(journeyDayId),
       ...validation.value,
       createdAt: existing?.createdAt ?? now,

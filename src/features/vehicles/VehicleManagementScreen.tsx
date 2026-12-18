@@ -1,8 +1,9 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { JourneyRepository } from '../../application/journeys';
-import { addVehicleFuel, addVehicleMaintenance, addVehicleOdometer, archiveVehicle, createVehicle, linkJourneyVehicle, updateVehicle } from '../../application/vehicles';
-import { calculateFuelEfficiency, VEHICLE_MODES, type FuelRecord, type MaintenanceRecord, type OdometerRecord, type Vehicle, type VehicleMode } from '../../domain/vehicle';
+import { archiveVehicle, createVehicle, linkJourneyVehicle, saveVehicleEvent, updateVehicle, type VehicleEventKind, type VehicleEventValues } from '../../application/vehicles';
+import { calculateFuelEfficiency, VEHICLE_MODES, type AccessoryRecord, type FuelRecord, type MaintenanceRecord, type OdometerRecord, type Vehicle, type VehicleMode } from '../../domain/vehicle';
 import { formatMinorAmount } from '../../domain/money';
 import { localCalendarDate, localClockTime } from '../../domain/dates';
 import type { VehicleRepository } from '../../infrastructure/sqlite/SQLiteVehicleRepository';
@@ -11,7 +12,7 @@ import { CalendarDateField } from '../shared/CalendarDateField';
 
 interface Props { repository: VehicleRepository; journeys: JourneyRepository; onBack: () => void }
 type VehicleForm = { name: string; mode: VehicleMode | ''; make: string; model: string; identifier: string };
-type EventKind = 'odometer' | 'fuel' | 'maintenance';
+type EventKind = VehicleEventKind;
 const MODE_NAMES: Record<VehicleMode, string> = { motorcycle: 'Motorcycle', car: 'Car', bicycle: 'Bicycle', other: 'Other' };
 
 export function VehicleManagementScreen({ repository, journeys, onBack }: Props) {
@@ -21,6 +22,7 @@ export function VehicleManagementScreen({ repository, journeys, onBack }: Props)
   const [odometer, setOdometer] = useState<OdometerRecord[]>([]);
   const [fuel, setFuel] = useState<FuelRecord[]>([]);
   const [maintenance, setMaintenance] = useState<MaintenanceRecord[]>([]);
+  const [accessories, setAccessories] = useState<AccessoryRecord[]>([]);
   const [journeyKilometers, setJourneyKilometers] = useState(0);
   const [form, setForm] = useState<VehicleForm | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -39,8 +41,8 @@ export function VehicleManagementScreen({ repository, journeys, onBack }: Props)
         if (!current) setSelected(null);
         else if (JSON.stringify(current) !== JSON.stringify(selected)) setSelected(current);
         if (current) {
-          const [odometerRows, fuelRows, serviceRows, kilometers] = await Promise.all([repository.listOdometer(current.id), repository.listFuel(current.id), repository.listMaintenance(current.id), repository.journeyKilometers(current.id)]);
-          setOdometer(odometerRows); setFuel(fuelRows); setMaintenance(serviceRows); setJourneyKilometers(kilometers);
+          const [odometerRows, fuelRows, serviceRows, accessoryRows, kilometers] = await Promise.all([repository.listOdometer(current.id), repository.listFuel(current.id), repository.listMaintenance(current.id), repository.listAccessories(current.id), repository.journeyKilometers(current.id)]);
+          setOdometer(odometerRows); setFuel(fuelRows); setMaintenance(serviceRows); setAccessories(accessoryRows); setJourneyKilometers(kilometers);
         }
       }
     } catch { setError('Vehicle data could not be loaded. Your saved records are unchanged.'); }
@@ -61,14 +63,10 @@ export function VehicleManagementScreen({ repository, journeys, onBack }: Props)
     setForm(null); await load();
   };
 
-  const saveEvent = async (kind: EventKind, values: Record<string, string>) => {
+  const saveEvent = async (kind: EventKind, values: VehicleEventValues) => {
     if (!selected) return;
     setSaving(true); setError('');
-    const result = kind === 'odometer'
-      ? await addVehicleOdometer(repository, selected.id, { recordedOn: values.date, recordedTime: values.time, kilometers: values.km })
-      : kind === 'fuel'
-        ? await addVehicleFuel(repository, selected.id, { recordedOn: values.date, recordedTime: values.time, odometerKm: values.km, liters: values.liters, amount: values.amount, currencyCode: values.currency })
-        : await addVehicleMaintenance(repository, selected.id, { servicedOn: values.date, servicedTime: values.time, description: values.description, odometerKm: values.km, amount: values.amount, currencyCode: values.amount.trim() ? values.currency : '' });
+    const result = await saveVehicleEvent(repository, selected.id, kind, values);
     setSaving(false);
     if (!result.ok) { setError(result.message ?? 'Check the entered details and try again.'); return; }
     setEventKind(null); await load();
@@ -102,13 +100,16 @@ export function VehicleManagementScreen({ repository, journeys, onBack }: Props)
               <Action label="＋ Odometer" onPress={() => openEvent('odometer')} />
               {selected.mode === 'car' || selected.mode === 'motorcycle' ? <Action label="＋ Fuel" onPress={() => openEvent('fuel')} /> : null}
               <Action label="＋ Service" onPress={() => openEvent('maintenance')} />
+              <Action label="＋ Accessory" onPress={() => openEvent('accessory')} />
             </View> : null}
             <Text style={styles.section}>Odometer</Text>
-            {odometer.length ? odometer.map((entry) => <History key={entry.id} title={`${entry.kilometers} km`} detail={`${entry.recordedOn}${entry.recordedTime ? ` · ${entry.recordedTime}` : ""}`} />) : <Text style={styles.body}>No odometer readings</Text>}
+            {odometer.length ? odometer.map((entry) => <History key={entry.id} title={`${entry.kilometers} km${entry.eventType === 'journey_start' ? ' · journey opening' : entry.eventType === 'journey_end' ? ' · journey closing' : ''}`} detail={`${entry.recordedOn}${entry.recordedTime ? ` · ${entry.recordedTime}` : ""}`} />) : <Text style={styles.body}>No odometer readings</Text>}
             <Text style={styles.section}>Fuel</Text>
             {fuel.length ? fuel.map((entry) => <History key={entry.id} title={`${entry.liters} L · ${entry.odometerKm} km`} detail={`${entry.recordedOn}${entry.recordedTime ? ` · ${entry.recordedTime}` : ""} · ${minorToMajor(entry.amountMinor, entry.currencyCode)} ${entry.currencyCode}`} />) : <Text style={styles.body}>No fuel entries</Text>}
             <Text style={styles.section}>Maintenance</Text>
             {maintenance.length ? maintenance.map((entry) => <History key={entry.id} title={entry.description} detail={`${entry.servicedOn}${entry.servicedTime ? ` · ${entry.servicedTime}` : ""}${entry.odometerKm !== undefined ? ` · ${entry.odometerKm} km` : ''}${entry.amountMinor !== undefined ? ` · ${minorToMajor(entry.amountMinor, entry.currencyCode ?? 'INR')} ${entry.currencyCode}` : ''}`} />) : <Text style={styles.body}>No service records</Text>}
+            <Text style={styles.section}>Accessories</Text>
+            {accessories.length ? accessories.map((entry) => <History key={entry.id} title={entry.description} detail={`${entry.purchasedOn}${entry.purchasedTime ? ` · ${entry.purchasedTime}` : ''}${entry.odometerKm !== undefined ? ` · ${entry.odometerKm} km` : ''}${entry.amountMinor !== undefined && entry.currencyCode ? ` · ${minorToMajor(entry.amountMinor, entry.currencyCode)} ${entry.currencyCode}` : ''}`} />) : <Text style={styles.body}>No accessory purchases</Text>}
           </>
         ) : (
           <>
@@ -130,11 +131,11 @@ export function VehicleManagementScreen({ repository, journeys, onBack }: Props)
         {selected && !selected.archived ? <Pressable onPress={() => beginEdit(selected)} style={styles.secondaryButton}><Text style={styles.link}>Edit vehicle details</Text></Pressable> : null}
       </ScrollView>
       <Modal animationType="slide" onRequestClose={() => { setForm(null); setEventKind(null); }} transparent visible={form !== null || eventKind !== null}>
-        <View style={styles.modal}><Pressable accessibilityLabel="Close form" onPress={() => { setForm(null); setEventKind(null); setError(''); }} style={styles.backdrop} /><View style={styles.sheet}>
+        <SafeAreaView style={styles.modal}><Pressable accessibilityLabel="Close form" onPress={() => { setForm(null); setEventKind(null); setError(''); }} style={styles.backdrop} /><View style={styles.sheet}>
           <ScrollView keyboardShouldPersistTaps="handled">
-            {form ? <VehicleFields initial={form} editing={Boolean(editingId)} error={error} busy={saving} onSave={(value) => setForm(value)} onSubmit={() => void saveVehicle()} onCancel={() => { setForm(null); setError(''); }} /> : eventKind && selected ? <EventFields key={eventKind} kind={eventKind} error={error} busy={saving} onCancel={() => { setEventKind(null); setError(''); }} onSubmit={(values) => void saveEvent(eventKind, values)} /> : null}
+            {form ? <VehicleFields initial={form} editing={Boolean(editingId)} error={error} busy={saving} onSave={(value) => setForm(value)} onSubmit={() => void saveVehicle()} onCancel={() => { setForm(null); setError(''); }} /> : eventKind && selected ? <EventFields key={eventKind} kind={eventKind} journeys={journeyRows.filter((journey) => journey.vehicleId === selected.id && journey.lifecycle !== 'archived')} error={error} busy={saving} onCancel={() => { setEventKind(null); setError(''); }} onSubmit={(values) => void saveEvent(eventKind, values)} /> : null}
           </ScrollView>
-        </View></View>
+        </View></SafeAreaView>
       </Modal>
     </View>
   );
@@ -146,10 +147,23 @@ function VehicleFields({ initial, editing, error, busy, onSave, onSubmit, onCanc
   return <><Text style={styles.formTitle}>{editing ? 'Edit vehicle' : 'Add vehicle'}</Text><LabelField label="Vehicle name" value={value.name} onChangeText={(text) => update('name', text)} /><Text style={styles.label}>Type</Text><View style={styles.actions}>{VEHICLE_MODES.map((mode) => <Pressable key={mode} onPress={() => update('mode', mode)} style={[styles.chip, value.mode === mode && styles.chipSelected]}><Text style={styles.chipText}>{MODE_NAMES[mode]}</Text></Pressable>)}</View><LabelField label="Make" value={value.make} onChangeText={(text) => update('make', text)} /><LabelField label="Model" value={value.model} onChangeText={(text) => update('model', text)} /><LabelField label="Identifier" value={value.identifier} onChangeText={(text) => update('identifier', text)} />{error ? <Text style={styles.error}>{error}</Text> : null}<FormButtons busy={busy} onCancel={onCancel} onSubmit={onSubmit} /></>;
 }
 
-function EventFields({ kind, error, busy, onCancel, onSubmit }: { kind: EventKind; error: string; busy: boolean; onCancel: () => void; onSubmit: (values: Record<string, string>) => void }) {
+export function EventFields({ kind, journeys, fixedJourneyId, error, busy, onCancel, onSubmit }: { kind: EventKind; journeys: Awaited<ReturnType<JourneyRepository['list']>>; fixedJourneyId?: string; error: string; busy: boolean; onCancel: () => void; onSubmit: (values: VehicleEventValues) => void }) {
   const [date, setDate] = useState(localCalendarDate()); const [time, setTime] = useState(localClockTime()); const [km, setKm] = useState(''); const [liters, setLiters] = useState(''); const [amount, setAmount] = useState(''); const [currency, setCurrency] = useState('INR'); const [description, setDescription] = useState('');
-  const names = { odometer: 'Add odometer', fuel: 'Add fuel entry', maintenance: 'Add maintenance' };
-  return <><Text style={styles.formTitle}>{names[kind]}</Text><View style={styles.field}><Text style={styles.label}>Date and time</Text><CalendarDateField label="vehicle record date" value={date} onChange={setDate} timeValue={time} onTimeChange={setTime} /></View><LabelField label={kind === 'maintenance' ? 'Odometer (optional)' : 'Odometer (km)'} value={km} onChangeText={setKm} keyboardType="decimal-pad" />{kind === 'fuel' ? <><LabelField label="Fuel volume (liters)" value={liters} onChangeText={setLiters} keyboardType="decimal-pad" /><LabelField label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /><LabelField label="Currency code" value={currency} onChangeText={setCurrency} /></> : null}{kind === 'maintenance' ? <><LabelField label="Service description" value={description} onChangeText={setDescription} /><LabelField label="Cost (optional)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /><LabelField label="Currency code (with cost)" value={currency} onChangeText={setCurrency} /></> : null}{error ? <Text style={styles.error}>{error}</Text> : null}<FormButtons busy={busy} onCancel={onCancel} onSubmit={() => onSubmit({ date, time, km, liters, amount, currency, description })} /></>;
+  const [journeyId, setJourneyId] = useState(fixedJourneyId ?? '');
+  const names = { odometer: 'Add odometer', fuel: 'Add fuel entry', maintenance: 'Add maintenance', accessory: 'Add accessory' };
+  return <>
+    <Text style={styles.formTitle}>{names[kind]}</Text>
+    {kind !== 'odometer' && !fixedJourneyId ? <><Text style={styles.label}>Journey {kind === 'accessory' ? '(required)' : '(optional)'}</Text><View style={styles.actions}>
+      {kind !== 'accessory' ? <Pressable accessibilityRole="button" accessibilityState={{ selected: !journeyId }} onPress={() => setJourneyId('')} style={[styles.chip, !journeyId && styles.chipSelected]}><Text style={styles.chipText}>None</Text></Pressable> : null}
+      {journeys.map((journey) => <Pressable key={journey.id} accessibilityRole="button" accessibilityState={{ selected: journeyId === journey.id }} onPress={() => setJourneyId(journey.id)} style={[styles.chip, journeyId === journey.id && styles.chipSelected]}><Text style={styles.chipText}>{journey.title}</Text></Pressable>)}
+      {!journeys.length ? <Text style={styles.body}>No eligible journeys linked to this vehicle.</Text> : null}
+    </View></> : null}
+    <View style={styles.field}><Text style={styles.label}>Date and time</Text><CalendarDateField label="vehicle record date" value={date} onChange={setDate} timeValue={time} onTimeChange={setTime} /></View>
+    <LabelField label={kind === 'maintenance' || kind === 'accessory' ? 'Odometer (optional)' : 'Odometer (km)'} value={km} onChangeText={setKm} keyboardType="decimal-pad" />
+    {kind === 'fuel' ? <><LabelField label="Fuel purchased (liters)" value={liters} onChangeText={setLiters} keyboardType="decimal-pad" /><LabelField label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /><LabelField label="Currency code" value={currency} onChangeText={setCurrency} /></> : null}
+    {kind === 'maintenance' || kind === 'accessory' ? <><LabelField label={kind === 'accessory' ? 'Accessory description' : 'Service description'} value={description} onChangeText={setDescription} /><LabelField label="Cost (optional)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /><LabelField label="Currency code (with cost)" value={currency} onChangeText={setCurrency} /></> : null}
+    {error ? <Text style={styles.error}>{error}</Text> : null}<FormButtons busy={busy} onCancel={onCancel} onSubmit={() => onSubmit({ date, time, km, liters, amount, currency, description, journeyId })} />
+  </>;
 }
 
 function LabelField(props: { label: string; value: string; onChangeText: (value: string) => void; keyboardType?: 'default' | 'decimal-pad' }) { return <View style={styles.field}><Text style={styles.label}>{props.label}</Text><TextInput accessibilityLabel={props.label} keyboardType={props.keyboardType} onChangeText={props.onChangeText} style={styles.input} value={props.value} /></View>; }

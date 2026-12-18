@@ -20,3 +20,9 @@ AC-JRN-004 is derived from FR-JRN-008/NFR-JRN-004 and is included in the feature
 - **AC-JRN-019 — Date-derived incomplete status:** Given an uncompleted journey's start date is in the future, then it appears as Planned; on or after its start date it appears as Ongoing unless a place is already ongoing.
 - **AC-JRN-020 — Reversible completion:** Given a journey is Completed, when the user reopens it, then it is incomplete and is shown as Planned or Ongoing according to its start date and active place.
 - **AC-JRN-021 — No automatic completion:** Given an uncompleted journey's final itinerary date passes, then it remains incomplete until the user explicitly marks it Completed.
+- **AC-JRN-022 — Endpoint defaults:** Given the user enters a From location, then To follows it until the user edits To independently.
+- **AC-JRN-023 — Journey Started:** Given a Draft or Planned journey with a From endpoint, when Started is saved, then the event time and available GPS persist and the journey becomes Ongoing.
+- **AC-JRN-024 — Journey Reached:** Given an Ongoing journey with a To endpoint, when Reached is saved, then the event time and available GPS persist and the journey becomes Completed.
+- **AC-JRN-025 — Event correction:** Given a Started or Reached timestamp is edited, then the previously captured coordinates remain unchanged.
+- **AC-JRN-026 — Endpoint persistence:** Given itinerary days are reordered or deleted, then journey-owned endpoint names and event data remain unchanged.
+- **AC-JRN-027 — Elapsed journey time:** Given both Started and Reached exist, then Journey Details shows their elapsed time including stops separately from GPS tracking time.

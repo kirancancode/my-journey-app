@@ -13,6 +13,16 @@ import {
 import type { VehicleRepository } from '../infrastructure/sqlite/SQLiteVehicleRepository.ts';
 
 export type VehicleOperationResult = { ok: true } | { ok: false; kind: 'validation' | 'not-found' | 'read-only' | 'conflict' | 'persistence'; message?: string };
+export type VehicleEventKind = 'odometer' | 'fuel' | 'maintenance' | 'accessory';
+export type VehicleEventValues = { date: string; time: string; km: string; liters: string; amount: string; currency: string; description: string; journeyId: string };
+
+export async function saveVehicleEvent(repository: VehicleRepository, vehicleId: string, kind: VehicleEventKind, values: VehicleEventValues): Promise<VehicleOperationResult> {
+  if (kind === 'odometer') return addVehicleOdometer(repository, vehicleId, { recordedOn: values.date, recordedTime: values.time, kilometers: values.km });
+  if (kind === 'fuel') return addVehicleFuel(repository, vehicleId, { recordedOn: values.date, recordedTime: values.time, odometerKm: values.km, liters: values.liters, amount: values.amount, currencyCode: values.currency, journeyId: values.journeyId });
+  const cost = { description: values.description, odometerKm: values.km, amount: values.amount, currencyCode: values.amount.trim() ? values.currency : '', journeyId: values.journeyId };
+  if (kind === 'maintenance') return addVehicleMaintenance(repository, vehicleId, { ...cost, servicedOn: values.date, servicedTime: values.time });
+  return addVehicleAccessory(repository, vehicleId, { ...cost, purchasedOn: values.date, purchasedTime: values.time });
+}
 
 export async function createVehicle(repository: VehicleRepository, input: VehicleDraftInput): Promise<VehicleOperationResult> {
   const validation = validateVehicleDraft(input);
@@ -51,7 +61,7 @@ export async function addVehicleOdometer(repository: VehicleRepository, vehicleI
   } catch { return { ok: false, kind: 'persistence', message: 'The odometer reading could not be saved.' }; }
 }
 
-export async function addVehicleFuel(repository: VehicleRepository, vehicleId: string, input: { recordedOn: string; recordedTime?: string; odometerKm: string; liters: string; amount: string; currencyCode: string }): Promise<VehicleOperationResult> {
+export async function addVehicleFuel(repository: VehicleRepository, vehicleId: string, input: { recordedOn: string; recordedTime?: string; odometerKm: string; liters: string; amount: string; currencyCode: string; journeyId?: string }): Promise<VehicleOperationResult> {
   try {
     const vehicle = await repository.getVehicle(vehicleId);
     if (!vehicle) return { ok: false, kind: 'not-found' };
@@ -62,27 +72,41 @@ export async function addVehicleFuel(repository: VehicleRepository, vehicleId: s
     if (monotonicError) return { ok: false, kind: 'validation', message: monotonicError };
     const validation = validateFuelRecord({ ...input });
     if (!validation.value) return { ok: false, kind: 'validation', message: validation.error };
-    const record: FuelRecord = { id: createLocalId('fuel'), vehicleId, ...validation.value, createdAt: new Date().toISOString() };
+    const record: FuelRecord = { id: createLocalId('fuel'), vehicleId, ...validation.value, ...(input.journeyId ? { journeyId: input.journeyId } : {}), createdAt: new Date().toISOString() };
     await repository.addFuel(record);
     return { ok: true };
   } catch { return { ok: false, kind: 'persistence', message: 'The fuel entry could not be saved.' }; }
 }
 
-export async function addVehicleMaintenance(repository: VehicleRepository, vehicleId: string, input: { servicedOn: string; servicedTime?: string; description: string; odometerKm?: string; amount?: string; currencyCode?: string }): Promise<VehicleOperationResult> {
+export async function addVehicleMaintenance(repository: VehicleRepository, vehicleId: string, input: { servicedOn: string; servicedTime?: string; description: string; odometerKm?: string; amount?: string; currencyCode?: string; journeyId?: string }): Promise<VehicleOperationResult> {
   try {
     const vehicle = await repository.getVehicle(vehicleId);
     if (!vehicle) return { ok: false, kind: 'not-found' };
     if (vehicle.archived) return { ok: false, kind: 'read-only' };
     const validation = validateMaintenance(input);
     if (!validation.value) return { ok: false, kind: 'validation', message: validation.error };
-    const record: MaintenanceRecord = { id: createLocalId('mnt'), vehicleId, ...validation.value, createdAt: new Date().toISOString() };
+    const record: MaintenanceRecord = { id: createLocalId('mnt'), vehicleId, ...validation.value, ...(input.journeyId ? { journeyId: input.journeyId } : {}), createdAt: new Date().toISOString() };
     await repository.addMaintenance(record);
     return { ok: true };
   } catch { return { ok: false, kind: 'persistence', message: 'The service entry could not be saved.' }; }
 }
 
+export async function addVehicleAccessory(repository: VehicleRepository, vehicleId: string, input: { purchasedOn: string; purchasedTime?: string; description: string; odometerKm?: string; amount?: string; currencyCode?: string; journeyId: string }): Promise<VehicleOperationResult> {
+  if (!input.journeyId) return { ok: false, kind: 'validation', message: 'Choose a journey for this accessory.' };
+  const validation = validateMaintenance({ ...input, servicedOn: input.purchasedOn, servicedTime: input.purchasedTime });
+  if (!validation.value) return { ok: false, kind: 'validation', message: validation.error };
+  try {
+    const vehicle = await repository.getVehicle(vehicleId);
+    if (!vehicle) return { ok: false, kind: 'not-found' };
+    if (vehicle.archived) return { ok: false, kind: 'read-only' };
+    const { servicedOn, servicedTime, ...fields } = validation.value;
+    await repository.addAccessory({ id: createLocalId('acc'), vehicleId, journeyId: input.journeyId, purchasedOn: servicedOn, ...(servicedTime ? { purchasedTime: servicedTime } : {}), ...fields, createdAt: new Date().toISOString() });
+    return { ok: true };
+  } catch { return { ok: false, kind: 'persistence', message: 'The accessory could not be saved. Check the journey and try again.' }; }
+}
+
 export async function linkJourneyVehicle(repository: VehicleRepository, journeyId: string, vehicleId: string | null): Promise<VehicleOperationResult> {
-  try { return await repository.associateJourney(journeyId, vehicleId) ? { ok: true } : { ok: false, kind: 'not-found' }; }
+  try { return await repository.associateJourney(journeyId, vehicleId) ? { ok: true } : { ok: false, kind: 'not-found', message: 'The journey or vehicle is unavailable, or vehicle records are already linked to this journey.' }; }
   catch { return { ok: false, kind: 'persistence', message: 'The vehicle association could not be saved.' }; }
 }
 

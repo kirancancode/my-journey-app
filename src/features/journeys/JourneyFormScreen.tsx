@@ -18,15 +18,18 @@ import type { JourneySummary } from '../../domain/journey';
 import { COLORS, MODE_LABELS, sharedStyles } from './journeyStyles';
 import { localCalendarDate, localClockTime } from '../../domain/dates';
 import { CalendarDateField } from '../shared/CalendarDateField';
+import type { Vehicle } from '../../domain/vehicle';
+import type { VehicleRepository } from '../../infrastructure/sqlite/SQLiteVehicleRepository';
 
 interface Props {
   onBack: () => void;
   onSubmit: (input: JourneyDraftInput) => Promise<JourneyFormResult>;
   onSaved: () => void;
   initialJourney?: JourneySummary;
+  vehicleRepository: VehicleRepository;
 }
 
-export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }: Props) {
+export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney, vehicleRepository }: Props) {
   const editing = Boolean(initialJourney);
   const initialValues = useRef<{
     title: string;
@@ -34,18 +37,32 @@ export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }:
     description: string;
     plannedStartDate: string;
     plannedStartTime: string;
+    vehicleId: string | null;
+    startLocation: string;
+    endLocation: string;
   }>({
     title: initialJourney?.title ?? '',
     mode: initialJourney?.mode ?? '',
     description: initialJourney?.description ?? '',
     plannedStartDate: initialJourney?.plannedStartDate ?? localCalendarDate(),
     plannedStartTime: initialJourney?.plannedStartTime ?? localClockTime(),
+    vehicleId: initialJourney?.vehicleId ?? null,
+    startLocation: initialJourney?.startLocation ?? '',
+    endLocation: initialJourney?.endLocation ?? initialJourney?.startLocation ?? '',
   });
   const [title, setTitle] = useState(initialValues.current.title);
   const [mode, setMode] = useState<TravelMode | ''>(initialValues.current.mode);
   const [description, setDescription] = useState(initialValues.current.description);
   const [plannedStartDate, setPlannedStartDate] = useState(initialValues.current.plannedStartDate);
   const [plannedStartTime, setPlannedStartTime] = useState(initialValues.current.plannedStartTime);
+  const [vehicleId, setVehicleId] = useState<string | null>(initialValues.current.vehicleId);
+  const [startLocation, setStartLocation] = useState(initialValues.current.startLocation);
+  const [endLocation, setEndLocation] = useState(initialValues.current.endLocation);
+  const [endLocationEdited, setEndLocationEdited] = useState(Boolean(initialJourney?.endLocation));
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehicleLoadError, setVehicleLoadError] = useState(false);
+  const [vehicleLoading, setVehicleLoading] = useState(true);
+  const [vehicleRetry, setVehicleRetry] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -53,13 +70,30 @@ export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }:
     || mode !== initialValues.current.mode
     || description !== initialValues.current.description
     || plannedStartDate !== initialValues.current.plannedStartDate
-    || plannedStartTime !== initialValues.current.plannedStartTime;
+    || plannedStartTime !== initialValues.current.plannedStartTime
+    || vehicleId !== initialValues.current.vehicleId
+    || startLocation !== initialValues.current.startLocation
+    || endLocation !== initialValues.current.endLocation;
+
+  useEffect(() => {
+    let active = true;
+    setVehicleLoading(true);
+    setVehicleLoadError(false);
+    vehicleRepository.listVehicles(true).then((items) => {
+      if (active) setVehicles(items);
+    }).catch(() => {
+      if (active) setVehicleLoadError(true);
+    }).finally(() => {
+      if (active) setVehicleLoading(false);
+    });
+    return () => { active = false; };
+  }, [vehicleRepository, vehicleRetry]);
 
   const submit = async () => {
-    if (saving) return;
+    if (saving || vehicleLoading || vehicleLoadError) return;
     setSaving(true);
     setFormError('');
-    const result = await onSubmit({ title, mode, description, plannedStartDate, plannedStartTime });
+    const result = await onSubmit({ title, mode, vehicleId, startLocation, endLocation, description, plannedStartDate, plannedStartTime });
     setSaving(false);
 
     if (result.ok) {
@@ -71,7 +105,7 @@ export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }:
       return;
     }
     if (result.kind === 'not-found') {
-      setFormError('This journey is no longer available. Return to the list and open it again.');
+      setFormError('The journey or selected vehicle may have changed, or vehicle records may already be linked to this journey. Reload the journey and try again.');
       return;
     }
     if (result.kind === 'read-only') {
@@ -145,6 +179,36 @@ export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }:
         </View>
 
         <View style={styles.field}>
+          <Text style={styles.label}>Journey endpoints <Text style={styles.optional}>Optional</Text></Text>
+          <TextInput accessibilityLabel="From location" placeholder="From" value={startLocation} onChangeText={(value) => {
+            setStartLocation(value);
+            if (!endLocationEdited) setEndLocation(value);
+            clearFieldError('startLocation');
+          }} style={[styles.input, fieldErrors.startLocation ? styles.inputError : null]} />
+          {fieldErrors.startLocation ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.startLocation}</Text> : null}
+          <TextInput accessibilityLabel="To location" placeholder="To" value={endLocation} onChangeText={(value) => {
+            setEndLocation(value);
+            setEndLocationEdited(true);
+            clearFieldError('endLocation');
+          }} style={[styles.input, { marginTop: 10 }, fieldErrors.endLocation ? styles.inputError : null]} />
+          {fieldErrors.endLocation ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.endLocation}</Text> : null}
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Vehicle <Text style={styles.optional}>Optional</Text></Text>
+          {vehicleLoading ? <ActivityIndicator color={COLORS.terracotta} /> : vehicleLoadError ? (
+            <View><Text accessibilityRole="alert" style={styles.fieldError}>Vehicles could not be loaded.</Text><Pressable accessibilityRole="button" onPress={() => setVehicleRetry((value) => value + 1)}><Text style={styles.backText}>Try again</Text></Pressable></View>
+          ) : (
+            <View style={styles.modeGrid}>
+              <Pressable accessibilityRole="radio" accessibilityState={{ checked: vehicleId === null }} onPress={() => setVehicleId(null)} style={[styles.modeOption, vehicleId === null && styles.modeOptionSelected]}><Text style={styles.modeText}>None</Text></Pressable>
+              {vehicles.filter((vehicle) => !vehicle.archived || vehicle.id === initialValues.current.vehicleId).map((vehicle) => (
+                <Pressable key={vehicle.id} accessibilityRole="radio" accessibilityState={{ checked: vehicle.id === vehicleId, disabled: vehicle.archived && vehicle.id !== vehicleId }} disabled={vehicle.archived && vehicle.id !== vehicleId} onPress={() => { setVehicleId(vehicle.id); setMode(vehicle.mode); clearFieldError('mode'); }} style={[styles.modeOption, vehicle.id === vehicleId && styles.modeOptionSelected]}><Text style={styles.modeText}>{vehicle.name}{vehicle.archived ? ' · Archived' : ''}</Text></Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+
+        <View style={styles.field}>
           <Text style={styles.label}>How are you travelling? <Text style={styles.required}>*</Text></Text>
           <View style={styles.modeGrid}>
             {TRAVEL_MODES.map((item) => {
@@ -194,8 +258,8 @@ export function JourneyFormScreen({ onBack, onSubmit, onSaved, initialJourney }:
 
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ disabled: saving }}
-          disabled={saving}
+          accessibilityState={{ disabled: saving || vehicleLoading || vehicleLoadError }}
+          disabled={saving || vehicleLoading || vehicleLoadError}
           onPress={submit}
           style={[sharedStyles.primaryButton, saving ? styles.buttonBusy : null]}
         >

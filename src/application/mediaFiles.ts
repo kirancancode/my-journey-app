@@ -4,6 +4,8 @@ import type { MediaAsset, MediaType } from '../domain/media.ts';
 import { createLocalId } from '../domain/ids.ts';
 import type { MediaRepository } from '../infrastructure/sqlite/SQLiteMediaRepository.ts';
 import { MAX_JPEG_METADATA_SCAN_BYTES, readJpegCaptureMetadataFromPrefix } from '../infrastructure/media/jpegExif.ts';
+import { appManagedFile } from '../infrastructure/files/ExpoDocumentProvider.ts';
+import { captureAndStoreReceipt, managedReceiptAsset } from './receiptCapture.ts';
 
 export interface PickedMedia { uri: string; name: string; mimeType?: string; sizeBytes?: number; capturedAt?: string; latitude?: number; longitude?: number }
 
@@ -13,22 +15,33 @@ export async function pickJourneyMedia(): Promise<PickedMedia[] | undefined> {
   return Promise.all(selection.result.map(async (file) => ({ uri: file.uri, name: file.name, ...(file.type ? { mimeType: file.type } : {}), ...(file.size ? { sizeBytes: file.size } : {}), ...(await readCaptureMetadata(file.uri, file.name, file.type)) })));
 }
 
-export async function captureReceipt(): Promise<PickedMedia | undefined> {
-  const permission = await ImagePicker.requestCameraPermissionsAsync();
-  if (!permission.granted) throw new Error('Camera permission is required to capture a receipt.');
-
-  const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
-  if (result.canceled || !result.assets[0]) return undefined;
-  const asset = result.assets[0];
-  const name = asset.fileName ?? `receipt-${Date.now()}.jpg`;
-  const mimeType = asset.mimeType ?? 'image/jpeg';
-  return {
-    uri: asset.uri,
-    name,
-    mimeType,
-    ...(asset.fileSize ? { sizeBytes: asset.fileSize } : {}),
-    ...(await readCaptureMetadata(asset.uri, name, mimeType)),
-  };
+export async function captureReceipt(repository: MediaRepository, input: { journeyId: string; expenseId: string; journeyDayId?: string; journeyDayStopId?: string }): Promise<MediaAsset | undefined> {
+  return captureAndStoreReceipt({
+    requestPermission: async () => (await ImagePicker.requestCameraPermissionsAsync()).granted,
+    capture: async () => {
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+      if (result.canceled) return undefined;
+      if (!result.assets[0]) throw new Error('The camera did not return a receipt image.');
+      const asset = result.assets[0];
+      const name = asset.fileName ?? `receipt-${Date.now()}.jpg`;
+      const mimeType = asset.mimeType ?? 'image/jpeg';
+      return { uri: asset.uri, name, mimeType, ...(asset.fileSize ? { sizeBytes: asset.fileSize } : {}), ...(await readCaptureMetadata(asset.uri, name, mimeType)) };
+    },
+    preserve: async (selected) => {
+      const safeName = selected.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'receipt.jpg';
+      const path = `journeys/${input.journeyId}/highlights/${createLocalId('receipt')}-${safeName}`;
+      const target = appManagedFile(path);
+      if (!target.parentDirectory.exists) target.parentDirectory.create({ intermediates: true, idempotent: true });
+      try { await new File(selected.uri).copy(target); }
+      catch (error) {
+        if (target.exists) target.delete();
+        throw error;
+      }
+      const asset = mediaAssetFromSelection({ ...input, selected, mediaType: 'receipt' });
+      return { asset: managedReceiptAsset(asset, path), remove: () => { if (target.exists) target.delete(); } };
+    },
+    save: (asset) => repository.save(asset),
+  });
 }
 
 export function mediaAssetFromSelection(input: { journeyId: string; selected: PickedMedia; mediaType: MediaType; now?: string; journeyDayId?: string; journeyDayStopId?: string; journalEntryId?: string; expenseId?: string }): MediaAsset {

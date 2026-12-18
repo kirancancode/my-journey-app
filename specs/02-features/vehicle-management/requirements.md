@@ -25,6 +25,13 @@ Maintain local records for vehicles used on journeys and track their odometer, f
 - FR-VEH-008: Reject invalid entries and preserve existing rows; all operations work offline.
 - FR-VEH-009: A vehicle linked to any journey or history row cannot be hard deleted; remove it through an explicit archive action that preserves history.
 - FR-VEH-010: Odometer, fuel, and maintenance event forms shall select a calendar date and HH:MM time, defaulted to the current local date/time; selected event times persist offline.
+- FR-VEH-011: Fuel purchases and maintenance entries may be linked to a non-archived journey using the same vehicle. Journey details show purchased fuel volume, spend per currency, and linked maintenance entries.
+- FR-VEH-012: Record dated accessory purchases linked to a matching non-archived journey and vehicle, with description and optional odometer and cost. Show these in journey details and vehicle history; deleting a journey retains vehicle history.
+- FR-VEH-013: Journey details shall offer fuel, service/repair, and accessory entry for its selected active vehicle. Entries are linked to that journey and retained in vehicle history; archived journeys and vehicles cannot receive new entries.
+- FR-VEH-014: Journey Started and Reached events may record opening and closing odometer readings linked to the journey and its selected vehicle; closing shall not be lower than opening.
+- FR-VEH-015: Vehicle history shall distinguish journey opening/closing odometer records from manual readings, and journey details shall show odometer distance separately from GPS distance.
+- FR-VEH-014: Journey Started and Reached events may record opening and closing odometer readings linked to the journey and its selected vehicle; closing shall not be lower than opening.
+- FR-VEH-015: Vehicle history shall distinguish journey opening/closing odometer records from manual readings, and journey details shall show odometer distance separately from GPS distance.
 
 ## Data rules
 

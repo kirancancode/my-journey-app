@@ -8,6 +8,10 @@ export interface MediaAsset {
   journeyDayId?: string; journeyDayStopId?: string; journalEntryId?: string; expenseId?: string; createdAt: string; updatedAt: string;
 }
 
+export function findExpenseReceipt(expense: { journeyId: string; receiptMediaId?: string }, assets: readonly MediaAsset[]): MediaAsset | undefined {
+  return expense.receiptMediaId ? assets.find((asset) => asset.id === expense.receiptMediaId && asset.journeyId === expense.journeyId && asset.mediaType === 'receipt') : undefined;
+}
+
 export function validateMediaAsset(asset: MediaAsset): string | undefined {
   if (!asset.fileName.trim() || Array.from(asset.fileName.trim()).length > 240) return 'Enter a file name using 1 to 240 characters.';
   if (asset.caption && Array.from(asset.caption).length > 1000) return 'Caption must be 1000 characters or fewer.';

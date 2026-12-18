@@ -5,9 +5,8 @@ export function journeySectionLifecycle(
   hasOngoingPlace: boolean,
   today: string,
 ): JourneyLifecycle {
-  if (journey.lifecycle === 'draft' || journey.lifecycle === 'archived') return journey.lifecycle;
+  if (journey.lifecycle === 'draft' || journey.lifecycle === 'archived' || journey.lifecycle === 'completed') return journey.lifecycle;
   if (hasOngoingPlace) return 'ongoing';
-  if (journey.lifecycle === 'completed') return 'completed';
 
   const startDate = journey.plannedStartDate ?? journey.journeyStartDate;
   if (!startDate) return journey.lifecycle === 'ongoing' ? 'ongoing' : 'planned';
