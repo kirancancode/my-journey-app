@@ -70,6 +70,10 @@ test('records Started and Reached events, journey odometers, and elapsed duratio
   assert.equal(await repository.recordEndpointEvent('j1', 'start', '2027-01-01T08:00:00.000Z', undefined, 100), 'invalid');
   assert.equal((await repository.getById('j1')).startedAt, undefined);
   db.prepare("DELETE FROM odometer_records WHERE id = 'odo_previous'").run();
+  db.exec(`INSERT INTO maintenance_records (id, vehicle_id, serviced_on, odometer_km, description, created_at)
+    VALUES ('maintenance_future', 'v1', '2027-01-02', 90, 'Service', 'now')`);
+  assert.equal(await repository.recordEndpointEvent('j1', 'start', '2027-01-01T08:00:00.000Z', undefined, 100, { date: '2027-01-01', time: '13:30' }), 'invalid');
+  db.prepare("DELETE FROM maintenance_records WHERE id = 'maintenance_future'").run();
   await vehicles.addFuel({
     id: 'fuel_future', vehicleId: 'v1', recordedOn: '2027-01-01', recordedTime: '18:00', odometerKm: 150,
     liters: 10, amountMinor: 1000, currencyCode: 'INR', createdAt: '2027-01-02T12:00:00.000Z',

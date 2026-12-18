@@ -45,10 +45,13 @@ test('includes journey Started and Reached endpoints in actual day transit inter
 });
 
 test('skips pending planned places when finding the final actual Reached leg', () => {
+  const start = { id: 'start', journeyDayId: 'day-1', status: 'arrived', departedAt: '2027-01-01T08:00:00Z' };
   const departed = { id: 'visited', journeyDayId: 'day-1', status: 'arrived', departedAt: '2027-01-01T10:00:00Z' };
   const pending = { id: 'not-visited', journeyDayId: 'day-1', status: 'pending' };
   const reached = { id: 'endpoint', journeyDayId: 'day-2', status: 'arrived', arrivedAt: '2027-01-01T12:00:00Z' };
-  const actualStops = actualMetricStops([departed, pending, reached]);
-  assert.deepEqual(actualStops.map((stop) => stop.id), ['visited', 'endpoint']);
-  assert.deepEqual(summarizeDayTransit([actualStops[0]], [], 'day-1', actualStops[1]), { seconds: 7200 });
+  const actualStops = actualMetricStops([start, departed, pending, reached]);
+  assert.deepEqual(actualStops.map((stop) => stop.id), ['start', 'visited', 'endpoint']);
+  assert.deepEqual(summarizeDayTransit([actualStops[1]], [], 'day-1', actualStops[2], actualStops[0]), { seconds: 7200 });
+  assert.deepEqual(actualMetricStops([start, pending, reached]).map((stop) => stop.id), ['start', 'endpoint']);
+  assert.deepEqual(summarizeDayTransit([start], [], 'day-1', reached), { seconds: 14400 });
 });
